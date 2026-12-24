@@ -140,7 +140,7 @@ mod tests {
     #[test]
     fn devices_are_read_from_what_adb_prints() {
         let text = "* daemon started successfully\r\nList of devices attached\r\n\
-            2210471b               device product:A model:Hyper_Max device:x transport_id:1\r\n\
+            1a2b3c4d               device product:A model:Hyper_Max device:x transport_id:1\r\n\
             R58N                   unauthorized transport_id:2\r\n\
             192.168.1.9:5555       device product:B model:Pixel device:y transport_id:3\r\n\
             emulator-5554          offline transport_id:4\r\n\r\n";
@@ -151,7 +151,7 @@ mod tests {
         assert_eq!(
             found,
             [
-                ("2210471b".into(), "Hyper Max".into(), Standing::Ready),
+                ("1a2b3c4d".into(), "Hyper Max".into(), Standing::Ready),
                 ("R58N".into(), "R58N".into(), Standing::Unauthorized),
                 (
                     "emulator-5554".into(),
