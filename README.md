@@ -2,6 +2,15 @@
 
 เปลี่ยนมือถือและแท็บเล็ตให้เป็นแผงปุ่มสั่งงานคอม Windows ใช้ได้หลายเครื่องพร้อมกัน เป็น Extension ของ [NOAH](https://github.com/thanakorn-official/NOAH) และใช้เดี่ยว ๆ ได้
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/phone-dark.png">
+  <img src="docs/phone-light.png" alt="แผงบนมือถือ: ปุ่มไมค์ เสียง ปุ่มลัด และโควตา AI" width="300">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/window-dark.png">
+  <img src="docs/window-light.png" alt="หน้าต่างบนคอม: แก้ปุ่มและเลือกอุปกรณ์" width="560">
+</picture>
+
 - เปิดปิดไมค์ ปรับเสียง คุมเพลง เปิดโปรแกรมหรือเว็บ กดคีย์ และล็อกคอม
 - แก้ปุ่มได้จากหน้าต่างบนคอม แผงทุกเครื่องเปลี่ยนตามทันที
 - เปิดโปรแกรมที่ติดตั้งผ่าน NOAH และดูโควตา AI ที่ใช้ไป (เมื่อ NOAH เปิดอยู่)

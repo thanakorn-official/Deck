@@ -1,5 +1,5 @@
 /** The panel on a phone or tablet: the microphone, the sound, and the buttons chosen on the PC. */
-import { Button, IconButton, Meters } from "@noah/ui";
+import { Button, IconButton, Logo, Meters } from "@noah/ui";
 import { Coffee, Maximize, Mic, MicOff, Minus, Plus, SunMoon, Volume2, VolumeX } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type RefObject } from "react";
 import { Picture } from "../icons";
@@ -141,7 +141,7 @@ function Limits({ dialog, plans, language, t }: { dialog: RefObject<HTMLDialogEl
     <dialog ref={dialog} aria-label={t("usage")} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
       {plans.filter((plan) => plan.limits.length > 0).map((plan) => (
         <section key={plan.id}>
-          <h2>{plan.name}</h2>
+          <h2><Logo of={plan.id} name={plan.name} size={22} />{plan.name}</h2>
           <Meters items={plan.limits.map((limit) => ({ name: limitName(limit, language), percent: limit.usedPercent, note: resetText(limit.resetsAt, Date.now(), language) }))} />
         </section>
       ))}
@@ -262,7 +262,7 @@ export function Phone() {
           <button type="button" className="usage" aria-label={`${t("usage")} ${plans.map((plan) => `${plan.name} ${plan.percent}%`).join(" ")}`} onClick={() => limits.current?.showModal()}>
             {plans.map((plan) => (
               <span key={plan.id} data-full={plan.percent >= 90 ? "" : undefined}>
-                {plan.name}<b>{plan.percent}%</b><span className="ui-track"><span style={{ width: `${plan.percent}%` }} /></span>
+                <span><Logo of={plan.id} name={plan.name} size={14} />{plan.name}</span><b>{plan.percent}%</b><span className="ui-track"><span style={{ width: `${plan.percent}%` }} /></span>
               </span>
             ))}
           </button>
