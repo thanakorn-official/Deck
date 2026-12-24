@@ -1,0 +1,40 @@
+/* What only Deck's window has; everything shared comes from @noah/ui. */
+body { height: 100vh; overflow: hidden; }
+#root { height: 100%; }
+.app { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) clamp(330px, 40vw, 400px); padding-top: 14px; }
+main { overflow-y: auto; padding: 6px 24px 28px; }
+h1 { font-size: 21px; font-weight: 700; }
+h2 { font-size: 19px; font-weight: 700; line-height: 1.3; }
+h3 { font-size: 15px; font-weight: 600; }
+
+/* Three in a row, as on a phone held upright. */
+.buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+.buttons button {
+  width: 100%; height: 104px; padding: 6px; border: 1px solid var(--line); border-radius: 18px; background: var(--field); font-weight: 500; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px;
+}
+.buttons button:hover { background: var(--hover); }
+.buttons button[aria-pressed="true"] { border: 2px solid var(--accent); }
+.buttons button > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.buttons .add { background: none; border-style: dashed; border-color: var(--stone-dark); color: var(--ink-2); }
+
+.ui-panel section { display: grid; gap: 12px; }
+.ui-panel section + section { border-top: 1px solid var(--line); padding-top: 16px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.usb { display: grid; justify-items: start; gap: 8px; }
+.usb > .ui-switch { width: 100%; }
+.devices { display: grid; gap: 10px; }
+.devices li { display: flex; align-items: center; gap: 12px; }
+.devices li > span:nth-child(2) { flex: 1; }
+.devices small { display: block; font-size: 13.5px; color: var(--ink-2); }
+figure { display: grid; justify-items: start; gap: 10px; }
+.version { flex: 1; font-size: 13.5px; color: var(--ink-2); }
+
+.icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 4px; }
+.icons legend { font-size: 14px; font-weight: 500; margin-bottom: 4px; }
+.icons button { height: 36px; padding: 0; border: 0; border-radius: var(--round); background: none; display: grid; place-items: center; cursor: pointer; }
+.icons button:hover { background: var(--hover); }
+.icons button[aria-pressed="true"] { background: var(--ink); color: var(--panel); }
+.combo { display: grid; gap: 8px; }
+.combo .ui-actions > .ui-button { min-height: 34px; padding: 3px 11px; font-size: 14px; }
+.recording { color: var(--accent); font-weight: 500; }

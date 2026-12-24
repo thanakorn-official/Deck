@@ -1,0 +1,456 @@
+//! The page on the phones and what its buttons ask for. Over USB it is reached at the phone's own
+//! localhost; over Wi-Fi only by devices that were paired with a code from this PC's screen.
+
+use crate::deck::Deck;
+use crate::hands::{Done, Failure};
+use crate::settings::Action;
+use axum::extract::{DefaultBodyLimit, Request, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::net::SocketAddrV4;
+use std::sync::Arc;
+
+const COOKIE: &str = "deck";
+/// 400 days, the longest that browsers keep one.
+const COOKIE_AGE: u32 = 34_560_000;
+const PAGE_RULES: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; frame-ancestors 'none'";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    Usb,
+    Wifi,
+}
+
+#[derive(Clone)]
+struct Door {
+    deck: Arc<Deck>,
+    way: Way,
+    port: u16,
+}
+
+/// Whether the browser meant this server. A web page elsewhere can send requests here, but not with our
+/// address as its own, and a name that was made to lead here is not an address.
+fn is_ours(way: Way, port: u16, headers: &HeaderMap) -> bool {
+    let text = |name| headers.get(name).and_then(|value| value.to_str().ok());
+    let Some(host) = text(header::HOST) else {
+        return false;
+    };
+    let host_is_ours = match way {
+        Way::Usb => host == format!("localhost:{port}") || host == format!("127.0.0.1:{port}"),
+        Way::Wifi => host
+            .parse::<SocketAddrV4>()
+            .is_ok_and(|address| address.port() == port),
+    };
+    let origin_is_ours = match headers.get(header::ORIGIN) {
+        None => true,
+        Some(origin) => origin.as_bytes() == format!("http://{host}").as_bytes(),
+    };
+    host_is_ours && origin_is_ours
+}
+
+fn pass(headers: &HeaderMap) -> Option<&str> {
+    (headers.get_all(header::COOKIE).iter())
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|cookies| cookies.split(';'))
+        .find_map(|cookie| cookie.trim().strip_prefix(COOKIE)?.strip_prefix('='))
+}
+
+fn refuse(status: StatusCode, error: &str) -> Response {
+    (status, Json(json!({ "error": error }))).into_response()
+}
+
+async fn guard(State(door): State<Door>, request: Request, next: Next) -> Response {
+    let headers = request.headers();
+    let path = request.uri().path();
+    let is_api = path.starts_with("/api/");
+    if !is_ours(door.way, door.port, headers)
+        // A header of our own cannot be sent from another web page without asking first.
+        || (is_api && request.method() != "GET" && !headers.contains_key("x-deck"))
+    {
+        return refuse(StatusCode::FORBIDDEN, "forbidden");
+    }
+    // A connection from before Wi-Fi was turned off may still be open.
+    if door.way == Way::Wifi && !door.deck.settings().wifi {
+        return refuse(StatusCode::FORBIDDEN, "off");
+    }
+    let open = door.way == Way::Usb || !is_api || path == "/api/pair";
+    if !open && !pass(headers).is_some_and(|pass| door.deck.knows(pass)) {
+        return refuse(StatusCode::UNAUTHORIZED, "unpaired");
+    }
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers
+        .entry(header::CACHE_CONTROL)
+        .or_insert(HeaderValue::from_static("no-store"));
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(PAGE_RULES),
+    );
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    response
+}
+
+async fn file(State(door): State<Door>, uri: Uri) -> Response {
+    let path = match uri.path() {
+        "/" => "/deck.html",
+        // The window on this PC is none of the phones' business.
+        "/index.html" => return StatusCode::NOT_FOUND.into_response(),
+        path => path,
+    };
+    let Some((bytes, kind)) = (door.deck.files)(path) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let mut headers = HeaderMap::new();
+    if let Ok(kind) = kind.parse() {
+        headers.insert(header::CONTENT_TYPE, kind);
+    }
+    // Vite puts a hash of the content in these names.
+    if path.starts_with("/assets/") {
+        headers.insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("max-age=31536000, immutable"),
+        );
+    }
+    (headers, bytes).into_response()
+}
+
+/// What a phone may see: how the buttons look, never what they do.
+async fn buttons(State(door): State<Door>) -> Json<Value> {
+    let revision = door.deck.revision();
+    let settings = door.deck.settings();
+    let buttons: Vec<_> = (settings.buttons.iter())
+        .map(|b| json!({ "id": b.id, "label": b.label, "icon": b.icon }))
+        .collect();
+    Json(json!({ "revision": revision, "language": settings.language, "buttons": buttons }))
+}
+
+async fn state(State(door): State<Door>) -> Json<Value> {
+    let deck = door.deck.clone();
+    let sound = blocking(&door.deck, |deck| deck.hands.sound()).await;
+    tokio::spawn(async move { deck.noah.refresh_usage().await });
+    Json(json!({
+        "revision": door.deck.revision(),
+        "sound": sound.unwrap_or_default(),
+        "usage": door.deck.noah.usage(),
+    }))
+}
+
+async fn blocking<T: Send + 'static>(
+    deck: &Arc<Deck>,
+    work: impl FnOnce(&Deck) -> T + Send + 'static,
+) -> Option<T> {
+    let deck = deck.clone();
+    tokio::task::spawn_blocking(move || work(&deck)).await.ok()
+}
+
+fn answer(done: Option<Done>) -> Response {
+    match done.unwrap_or(Err(Failure::Refused)) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(failure) => {
+            let error = json!({ "error": failure });
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(error)).into_response()
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Press {
+    id: String,
+}
+
+async fn press(State(door): State<Door>, Json(Press { id }): Json<Press>) -> Response {
+    let settings = door.deck.settings();
+    let Some(button) = settings.buttons.into_iter().find(|button| button.id == id) else {
+        return refuse(StatusCode::NOT_FOUND, "gone");
+    };
+    answer(perform(&door.deck, button.action).await)
+}
+
+/// Does what a button is for.
+pub async fn perform(deck: &Arc<Deck>, action: Action) -> Option<Done> {
+    match action {
+        Action::Program { id } => Some(deck.noah.open(&id).await.map_err(Failure::from)),
+        action => blocking(deck, move |deck| deck.hands.act(&action)).await,
+    }
+}
+
+async fn mic(State(door): State<Door>) -> Response {
+    answer(blocking(&door.deck, |deck| deck.hands.toggle_mic()).await)
+}
+
+async fn speakers(State(door): State<Door>) -> Response {
+    answer(blocking(&door.deck, |deck| deck.hands.toggle_speakers()).await)
+}
+
+#[derive(Deserialize)]
+struct Volume {
+    percent: u8,
+}
+
+async fn volume(State(door): State<Door>, Json(Volume { percent }): Json<Volume>) -> Response {
+    answer(blocking(&door.deck, move |deck| deck.hands.set_volume(percent)).await)
+}
+
+#[derive(Deserialize)]
+struct Pair {
+    code: String,
+    name: String,
+}
+
+async fn pair(State(door): State<Door>, Json(Pair { code, name }): Json<Pair>) -> Response {
+    let name: String = name.trim().chars().take(40).collect();
+    let name = if name.is_empty() {
+        "Wi-Fi".into()
+    } else {
+        name
+    };
+    match door.deck.pair(&code, &name) {
+        Ok(Some(pass)) => {
+            let cookie =
+                format!("{COOKIE}={pass}; Path=/; HttpOnly; SameSite=Strict; Max-Age={COOKIE_AGE}");
+            (StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response()
+        }
+        Ok(None) => refuse(StatusCode::FORBIDDEN, "code"),
+        Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "disk"),
+    }
+}
+
+pub fn router(deck: Arc<Deck>, way: Way, port: u16) -> Router {
+    let mut router = Router::new()
+        .route("/api/buttons", get(buttons))
+        .route("/api/state", get(state))
+        .route("/api/press", post(press))
+        .route("/api/mic", post(mic))
+        .route("/api/speakers", post(speakers))
+        .route("/api/volume", post(volume));
+    if way == Way::Wifi {
+        router = router.route("/api/pair", post(pair));
+    }
+    let door = Door { deck, way, port };
+    router
+        .fallback(get(file))
+        .layer(DefaultBodyLimit::max(2048))
+        .layer(middleware::from_fn_with_state(door.clone(), guard))
+        .with_state(door)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hands::Hands;
+    use crate::lock;
+    use crate::noah::Noah;
+    use crate::sound::Sound;
+    use reqwest::{Client, Method, RequestBuilder};
+    use std::sync::Mutex;
+
+    #[derive(Clone, Default)]
+    struct Fake(Arc<Mutex<Vec<String>>>);
+
+    impl Fake {
+        fn did(&self, what: String) -> Done {
+            lock(&self.0).push(what);
+            Ok(())
+        }
+    }
+
+    impl Hands for Fake {
+        fn sound(&self) -> Sound {
+            Sound {
+                volume: Some(40),
+                sound_muted: false,
+                mic_muted: Some(true),
+            }
+        }
+        fn toggle_mic(&self) -> Done {
+            self.did("mic".into())
+        }
+        fn toggle_speakers(&self) -> Done {
+            Err(Failure::NoDevice)
+        }
+        fn set_volume(&self, percent: u8) -> Done {
+            self.did(format!("volume {percent}"))
+        }
+        fn act(&self, action: &Action) -> Done {
+            self.did(format!("{action:?}"))
+        }
+    }
+
+    struct Test {
+        deck: Arc<Deck>,
+        did: Fake,
+        url: String,
+        http: Client,
+        _dir: tempfile::TempDir,
+    }
+
+    impl Test {
+        /// A server on this PC only, that behaves as if it were reached this way.
+        async fn new(way: Way) -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let did = Fake::default();
+            let files = |path: &str| {
+                (path == "/deck.html" || path == "/assets/a.js" || path == "/index.html")
+                    .then(|| (path.as_bytes().to_vec(), "text/html".to_string()))
+            };
+            let file = dir.path().join("settings.json");
+            let deck = Arc::new(Deck::new(file, did.clone(), Noah::new(None), files));
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let router = router(deck.clone(), way, port);
+            tokio::spawn(async move { axum::serve(listener, router).await });
+            Self {
+                deck,
+                did,
+                url: format!("http://127.0.0.1:{port}"),
+                http: Client::builder().no_proxy().build().unwrap(),
+                _dir: dir,
+            }
+        }
+
+        fn ask(&self, method: Method, path: &str) -> RequestBuilder {
+            self.http.request(method, format!("{}{path}", self.url))
+        }
+
+        fn post(&self, path: &str, body: Value) -> RequestBuilder {
+            self.ask(Method::POST, path)
+                .header("x-deck", "1")
+                .json(&body)
+        }
+    }
+
+    async fn status(request: RequestBuilder) -> u16 {
+        request.send().await.unwrap().status().as_u16()
+    }
+
+    #[tokio::test]
+    async fn a_press_does_what_the_settings_say() {
+        let test = Test::new(Way::Usb).await;
+        assert_eq!(
+            status(test.post("/api/press", json!({ "id": "play" }))).await,
+            204
+        );
+        assert_eq!(status(test.post("/api/mic", json!({}))).await, 204);
+        assert_eq!(
+            status(test.post("/api/volume", json!({ "percent": 33 }))).await,
+            204
+        );
+        assert_eq!(
+            *lock(&test.did.0),
+            [r#"Keys { keys: "MediaPlayPause" }"#, "mic", "volume 33"]
+        );
+        assert_eq!(
+            status(test.post("/api/press", json!({ "id": "x" }))).await,
+            404
+        );
+        let failed = test.post("/api/speakers", json!({})).send().await.unwrap();
+        assert_eq!(failed.status(), 500);
+        assert_eq!(
+            failed.json::<Value>().await.unwrap(),
+            json!({ "error": "noDevice" })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_phone_sees_looks_but_no_commands() {
+        let test = Test::new(Way::Usb).await;
+        let seen = test.ask(Method::GET, "/api/buttons").send().await.unwrap();
+        let text = seen.text().await.unwrap();
+        assert!(text.contains("Discord") && !text.contains("Update.exe"));
+        let state = test.ask(Method::GET, "/api/state").send().await.unwrap();
+        let state: Value = state.json().await.unwrap();
+        assert_eq!(state["sound"]["volume"], 40);
+        let before = state["revision"].as_u64().unwrap();
+        (test.deck.change(|settings| settings.buttons.remove(0))).unwrap();
+        assert_eq!(test.deck.revision(), before + 1);
+    }
+
+    #[tokio::test]
+    async fn other_web_pages_press_nothing() {
+        let test = Test::new(Way::Usb).await;
+        let press = || test.post("/api/press", json!({ "id": "lock" }));
+        let bare = test
+            .ask(Method::POST, "/api/press")
+            .json(&json!({ "id": "lock" }));
+        assert_eq!(status(bare).await, 403);
+        for (name, value) in [("origin", "https://evil.example"), ("host", "evil.example")] {
+            assert_eq!(status(press().header(name, value)).await, 403, "{name}");
+        }
+        assert_eq!(
+            status(press().header("origin", test.url.as_str())).await,
+            204
+        );
+        assert_eq!(lock(&test.did.0).len(), 1);
+        // There is nothing to pair over USB.
+        assert_eq!(status(test.post("/api/pair", json!({}))).await, 405);
+    }
+
+    #[tokio::test]
+    async fn over_wifi_only_a_paired_device_gets_in_and_a_code_works_once() {
+        let test = Test::new(Way::Wifi).await;
+        assert_eq!(status(test.ask(Method::GET, "/")).await, 403);
+        test.deck.change(|settings| settings.wifi = true).unwrap();
+        assert_eq!(status(test.ask(Method::GET, "/")).await, 200);
+        assert_eq!(status(test.ask(Method::GET, "/api/state")).await, 401);
+        assert_eq!(status(test.post("/api/mic", json!({}))).await, 401);
+        let pair = |code: &str| test.post("/api/pair", json!({ "code": code, "name": "Tablet" }));
+        assert_eq!(status(pair("")).await, 403);
+        let code = test.deck.new_code().unwrap();
+        assert_eq!(status(pair("guess")).await, 403);
+
+        let paired = pair(&code).send().await.unwrap();
+        assert_eq!(paired.status(), 204);
+        let cookie = paired.headers()["set-cookie"].to_str().unwrap().to_string();
+        assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"));
+        let cookie = cookie.split(';').next().unwrap().to_string();
+        assert_eq!(status(pair(&code)).await, 403);
+
+        let as_paired = || {
+            test.ask(Method::GET, "/api/state")
+                .header("cookie", format!("a=b; {cookie}"))
+        };
+        assert_eq!(status(as_paired()).await, 200);
+        let known = test.deck.settings().paired;
+        assert_eq!(known[0].name, "Tablet");
+        assert!(!cookie.contains(&known[0].pass));
+        assert!(test.deck.is_here(&known[0].id));
+
+        // A second one of the same name can be told apart, and one that is removed is out.
+        let code = test.deck.new_code().unwrap();
+        assert_eq!(status(pair(&code)).await, 204);
+        assert_eq!(test.deck.settings().paired[1].name, "Tablet 2");
+        test.deck
+            .change(|settings| settings.paired.remove(0))
+            .unwrap();
+        assert_eq!(status(as_paired()).await, 401);
+        // A name that leads here is not our address.
+        let named = as_paired().header("host", "deck.evil.example:80");
+        assert_eq!(status(named).await, 403);
+    }
+
+    #[tokio::test]
+    async fn only_the_page_for_phones_is_served() {
+        let test = Test::new(Way::Usb).await;
+        let page = test.ask(Method::GET, "/").send().await.unwrap();
+        assert_eq!(page.headers()["cache-control"], "no-store");
+        assert!(page.headers().contains_key("content-security-policy"));
+        assert_eq!(page.text().await.unwrap(), "/deck.html");
+        assert_eq!(status(test.ask(Method::GET, "/index.html")).await, 404);
+        assert_eq!(status(test.ask(Method::GET, "/config.json")).await, 404);
+        let script = test.ask(Method::GET, "/assets/a.js").send().await.unwrap();
+        assert!(
+            script.headers()["cache-control"]
+                .to_str()
+                .unwrap()
+                .contains("immutable")
+        );
+    }
+}

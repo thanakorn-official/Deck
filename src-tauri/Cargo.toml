@@ -1,0 +1,45 @@
+[package]
+name = "noah-deck"
+description = "Turns phones and tablets into button panels for this PC"
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+rust-version = "1.92"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+getrandom = "0.3"
+noah-kit = { git = "https://github.com/thanakorn-official/NOAH", rev = "d8561689e10967063b7b2a40a3ced55fadd0a815" }
+qrcode = { version = "0.14", default-features = false }
+# Plain HTTP on this PC is all we ask, but the updater switches TLS on without choosing how.
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-updater = "2"
+tokio = { version = "1", features = ["macros", "net", "process", "sync", "time"] }
+
+[dependencies.windows]
+version = "0.62"
+features = [
+    "Win32_Foundation",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_System_Com",
+    "Win32_System_Shutdown",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
