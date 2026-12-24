@@ -22,6 +22,7 @@
     --ink: #f4f6fa; --soft: #a3a8b3; --faint: #4b4f59;
     --strong: linear-gradient(165deg, #eef1f6, #d5d9e2);   /* play, and the mic while it is live */
     --strong-ink: #16181d; --strong-soft: #484d58; --strong-faint: #a9aebb;
+    --alarm: #ff9a90;
     --shadow: 0 6px 14px rgba(0, 0, 0, .45);
     --gap: 10px; --r: 20px;
   }
@@ -38,6 +39,7 @@
     --ink: #1b1d23; --soft: #5a5f6b; --faint: #b9bec9;
     --strong: linear-gradient(165deg, #30333b, #1d1f25);
     --strong-ink: #f4f6fa; --strong-soft: #bcc1cc; --strong-faint: #5d626d;
+    --alarm: #b3261e;
     --shadow: 0 6px 16px rgba(80, 90, 120, .16);
   }
   * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
@@ -57,8 +59,25 @@
     display: flex; flex-direction: column; padding: 2px var(--gap) var(--gap);
     background: var(--panel); border: 1.5px solid var(--panel-edge); border-radius: 26px; box-shadow: var(--shadow); }
   header { flex: none; height: clamp(34px, 9vh, 54px); display: flex; align-items: center; padding-left: 12px; }
-  header .logo { height: 42%; margin-right: auto; }
-  .tool { width: 50px; height: 100%; border: 0; border-radius: 12px; padding: 0; background: none; color: var(--faint);
+  header .logo { height: 42%; flex: none; margin-right: auto; }
+  /* ---- AI usage: the fullest limit of each plan; a tap shows them all ---- */
+  #usage { flex: 0 1 auto; min-width: 0; height: 100%; padding: 0 2px; border: 0; background: none; color: var(--ink);
+    font: inherit; font-size: 12px; line-height: 1.35; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 10px; overflow: hidden; }
+  #usage:empty { display: none; }
+  /* each as tall as the header, so what does not fit beside the others wraps out of sight */
+  #usage > span { min-width: 72px; height: 100%; pointer-events: none; display: grid; grid-template-columns: 1fr auto; align-content: center; gap: 1px 6px; text-align: left; }
+  @media (max-width: 480px) { header .tool { width: 42px; } #usage { gap: 0 8px; font-size: 11.5px; } #usage > span { min-width: 66px; column-gap: 4px; } }
+  .bar { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--faint); overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--ink); }
+  .spent { color: var(--alarm); } .spent .bar i { background: var(--alarm); }
+  #limits { margin: auto; width: min(440px, calc(100% - 32px)); max-height: calc(100% - 32px); overflow-y: auto; padding: 18px 20px 20px;
+    color: var(--ink); background: var(--panel); border: 1.5px solid var(--panel-edge); border-radius: 24px; box-shadow: var(--shadow); }
+  #limits::backdrop { background: rgba(0, 0, 0, .55); }
+  #limits h2 { font-size: 17px; margin-top: 14px; } #limits h2:first-child { margin-top: 0; }
+  #limits p { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; margin-top: 7px; font-size: 14px; font-variant-numeric: tabular-nums; }
+  #limits p .bar { height: 7px; border-radius: 4px; } #limits small { grid-column: 1 / -1; font-size: 13px; color: var(--soft); }
+  #limits button { width: 100%; min-height: 48px; margin-top: 18px; flex: none; }
+  .tool { width: 50px; flex: none; height: 100%; border: 0; border-radius: 12px; padding: 0; background: none; color: var(--faint);
     display: grid; place-items: center; }
   .tool[aria-pressed="true"], #theme { color: var(--ink); }
   .tool svg { width: 21px; height: 21px; pointer-events: none; }
@@ -179,6 +198,7 @@
   <header>
     <svg class="logo" viewBox="0 0 76 26" role="img" aria-label="Phone Deck" style="fill:currentColor;stroke:none">
       <path d="M20 0h12L12 26H0z"/><path d="M42 0h12L34 26H22z" opacity=".5"/><path d="M64 0h12L56 26H44z" opacity=".28"/></svg>
+    <button id="usage" aria-haspopup="dialog"></button>
     <button class="tool" id="theme" aria-label="สลับธีมมืด/สว่าง"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg></button>
     <button class="tool" id="awake" aria-label="เปิดหน้าจอค้างไว้"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8M9.500 3v7L6 14v1.500h12V14l-3.500-4V3M12 15.500V22"/></svg></button>
   </header>
@@ -191,6 +211,7 @@
     </div>
   </main>
 </div>
+<dialog id="limits" aria-label="การใช้ AI"></dialog>
 <div id="notice" role="status"></div>
 <script>
 const ICONS = {
@@ -438,6 +459,58 @@ async function refresh() {
   } catch { online(false); }
 }
 
+/* ---- AI usage, which the PC gets from NOAH ---- */
+const windowName = m => m == null ? 'โควตา' : m % 1440 ? `${Math.round(m / 60)} ชั่วโมง` : `${m / 1440} วัน`;
+function resetName(at) {
+  const soon = at - Date.now() < 864e5;
+  return 'รีเซ็ต ' + new Date(at).toLocaleString('th', soon ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short' });
+}
+function bar(percent) {
+  const el = span('bar'), fill = document.createElement('i');
+  fill.style.width = `${percent}%`;
+  el.append(fill);
+  return el;
+}
+function showUsage(providers) {
+  const list = (providers || []).filter(p => p.limits.length);
+  $('usage').replaceChildren(...list.map(p => {
+    const most = Math.max(...p.limits.map(l => l.usedPercent));
+    const el = span(most >= 90 ? 'spent' : '');
+    el.append(span('', p.name.split(' ')[0]), span('', `${most}%`), bar(most));
+    return el;
+  }));
+  $('usage').setAttribute('aria-label', 'การใช้ AI ' + list.map(p => `${p.name} ${Math.max(...p.limits.map(l => l.usedPercent))}%`).join(' '));
+  const parts = list.flatMap(p => {
+    const title = document.createElement('h2');
+    title.textContent = p.name;
+    return [title, ...p.limits.map(l => {
+      const row = document.createElement('p');
+      if (l.usedPercent >= 90) row.className = 'spent';
+      row.append(span('', [l.scope, windowName(l.minutes)].filter(Boolean).join(' ')), span('', `ใช้ไป ${l.usedPercent}%`), bar(l.usedPercent));
+      if (l.resetsAt) { const s = document.createElement('small'); s.textContent = resetName(l.resetsAt); row.append(s); }
+      return row;
+    })];
+  });
+  const close = document.createElement('button');
+  close.className = 'key'; close.textContent = 'ปิด';
+  close.addEventListener('click', () => $('limits').close());
+  $('limits').replaceChildren(...parts, close);
+  if (!list.length) $('limits').close();
+}
+let usageAt = 0;  // when the last numbers came; until some do, ask often
+async function pollUsage() {
+  if (document.hidden || Date.now() - usageAt < 15000) return;
+  try {
+    const r = await fetch('/api/usage', { signal: AbortSignal.timeout(5000) });
+    if (!r.ok) return;
+    const { providers } = await r.json();
+    if (providers) usageAt = Date.now();
+    showUsage(providers);
+  } catch {}  /* pollState already says when the PC is gone */
+}
+$('usage').addEventListener('click', () => { $('limits').showModal(); $('limits').scrollTop = 0; });
+$('limits').addEventListener('click', e => { if (e.target === $('limits')) $('limits').close(); });
+
 let lock = null;
 async function keepAwake() {
   const on = saved.get('awake') !== 'no';
@@ -457,8 +530,9 @@ $('theme').addEventListener('click', () => {
   saved.set('theme', document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
   applyTheme();
 });
-document.addEventListener('visibilitychange', () => { keepAwake(); refresh(); });
-keepAwake(); refresh();
+document.addEventListener('visibilitychange', () => { keepAwake(); refresh(); pollUsage(); });
+keepAwake(); refresh(); pollUsage();
+setInterval(pollUsage, 2000);
 setInterval(refresh, 4000);
 setInterval(pollState, 1000);
 </script>

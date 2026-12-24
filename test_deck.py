@@ -3,7 +3,9 @@ import http.client
 import json
 import tempfile
 import threading
+import time
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import deck
@@ -35,6 +37,41 @@ class ConfigTest(unittest.TestCase):
 
     def test_input_struct_size(self):
         self.assertEqual(deck.ctypes.sizeof(deck.INPUT), 40)  # 64-bit Windows
+
+
+class NoahTest(unittest.TestCase):
+    def ask(self, text):
+        p = Path(self.enterContext(tempfile.TemporaryDirectory())) / "service.json"
+        p.write_text(text, encoding="utf-8")
+        return deck.ask_noah(p)
+
+    def test_asks_with_the_pass_and_only_on_this_pc(self):
+        seen = []
+
+        class Noah(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                seen.append((self.path, self.headers["Authorization"]))
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{"providers": [{"id": "codex"}]}')
+
+        server = HTTPServer(("127.0.0.1", 0), Noah)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        port = server.server_address[1]
+        self.assertEqual(self.ask(json.dumps({"url": f"http://127.0.0.1:{port}/v1", "token": "t"})), [{"id": "codex"}])
+        self.assertEqual(seen, [("/v1/usage", "Bearer t")])
+        self.assertIsNone(self.ask(json.dumps({"url": f"http://localhost:{port}/v1", "token": "t"})))
+        self.assertEqual(len(seen), 1)
+
+    def test_noah_not_there(self):
+        self.assertIsNone(deck.ask_noah(Path("nowhere.json")))
+        self.assertIsNone(self.ask("[]"))
+        self.assertIsNone(self.ask('{"url": "http://127.0.0.1:9/v1", "token": "t"}'))
 
 
 class ServerTest(unittest.TestCase):
@@ -93,6 +130,24 @@ class ServerTest(unittest.TestCase):
     def test_state_survives_repeated_polling(self):
         for _ in range(200):
             deck.audio_state()
+
+    def test_usage_is_answered_at_once_and_never_shows_noahs_pass(self):
+        go = threading.Event()
+
+        def ask():
+            go.wait(5)
+            return [{"id": "claude", "name": "Claude Code", "limits": []}]
+
+        self.server.RequestHandlerClass.usage = deck.Usage(ask)
+        self.assertEqual(json.loads(self.request("GET", "/api/usage")[1]), {"providers": None})
+        go.set()
+        for _ in range(50):
+            status, body = self.request("GET", "/api/usage")
+            if "claude" in body:
+                break
+            time.sleep(.05)
+        self.assertEqual((status, json.loads(body)["providers"][0]["id"]), (200, "claude"))
+        self.assertEqual(self.request("GET", "/api/usage", Origin="https://evil.example")[0], 403)
 
     def test_other_websites_cannot_read_state(self):
         self.assertEqual(self.request("GET", "/api/state", Origin="https://evil.example")[0], 403)

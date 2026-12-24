@@ -12,6 +12,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 from ctypes import wintypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -147,6 +148,47 @@ def audio_state():
             ole32.CoUninitialize()
 
 
+# ---------- AI usage, from NOAH ----------
+
+NOAH = Path(os.path.expandvars(r"%LOCALAPPDATA%\app.noah.hub\service.json"))
+
+
+def ask_noah(path=NOAH):
+    """How much of each AI plan is used, or None while NOAH is not running."""
+    try:
+        door = json.loads(Path(path).read_text(encoding="utf-8"))
+        if not door["url"].startswith("http://127.0.0.1:"):
+            return None
+        request = urllib.request.Request(door["url"] + "/usage",
+                                         headers={"Authorization": f"Bearer {door['token']}"})
+        # The first answer takes a while: NOAH asks each AI program.
+        with urllib.request.urlopen(request, timeout=90) as answer:
+            return json.load(answer)["providers"]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+class Usage:
+    """Answers at once with what is known, and asks NOAH again in the background."""
+
+    def __init__(self, ask=ask_noah, age=30):
+        self.ask, self.age = ask, age
+        self.known, self.asked, self.lock = None, None, threading.Lock()
+
+    def read(self):
+        if self.asked is None or time.monotonic() - self.asked > self.age:
+            if self.lock.acquire(blocking=False):
+                threading.Thread(target=self.refresh, daemon=True).start()
+        return {"providers": self.known}
+
+    def refresh(self):
+        try:
+            self.known = self.ask()
+            self.asked = time.monotonic()
+        finally:
+            self.lock.release()
+
+
 # ---------- actions ----------
 
 def clean_env():
@@ -225,6 +267,7 @@ class Handler(BaseHTTPRequestHandler):
     config_path = CONFIG
     actions = ACTIONS
     read_state = staticmethod(audio_state)
+    usage = Usage()
 
     def log_message(self, *args):
         pass
@@ -264,6 +307,8 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 log.error("state: %s", e)
                 return self.reply(500, {"error": str(e)})
+        if self.path == "/api/usage":
+            return self.reply(200, self.usage.read())
         if self.path in STATIC:
             name, ctype = STATIC[self.path]
             return self.reply(200, (HERE / name).read_bytes(), ctype)
