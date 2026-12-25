@@ -2,12 +2,11 @@
 import { Ask, Button, Choice, Hint, IconButton, Moai, Panel, Problem as Wrong, Switch } from "@noah/ui";
 import { ArrowLeft, ArrowRight, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState, type DragEvent } from "react";
-import { Picture } from "../icons";
 import { api, onSelfUpdate, type Options, type Overview, type Page, type Problem, type SelfUpdate, type Tile } from "./api";
 import { Devices } from "./Devices";
 import { Editor } from "./Editor";
 import { problems, words, type T } from "./i18n";
-import { fresh, PICTURE } from "./kinds";
+import { Sheet, type Target } from "./Sheet";
 
 const LOOK_EVERY = 2000;
 const SWIPES = ["left", "right", "up", "down"] as const;
@@ -54,7 +53,7 @@ function Board({ overview, page, chosen, t, run, choose, show }: {
     setHeld(null);
     setOver(null);
   };
-  const target = (id: string, to: string, index: number) => ({
+  const target: Target = (id: string, to: string, index: number) => ({
     onDragOver: (event: DragEvent) => { if (held && held !== id) { event.preventDefault(); setOver(id); } },
     onDragLeave: () => setOver((before) => (before === id ? null : before)),
     onDrop: (event: DragEvent) => { event.preventDefault(); drop(to, index); },
@@ -84,21 +83,7 @@ function Board({ overview, page, chosen, t, run, choose, show }: {
           <Button kind="danger" onClick={remove}>{t("removePage")}</Button>
         </Ask>
       )}
-      <ul className="tiles">
-        {page.tiles.map((tile, index) => {
-          const Icon = PICTURE[tile.kind];
-          return (
-            <li key={tile.id} style={{ gridColumn: `span ${tile.w}`, gridRow: `span ${tile.h}` }} data-held={held === tile.id ? "" : undefined} {...target(tile.id, page.id, index)}>
-              <button type="button" data-kind={tile.kind} aria-pressed={tile.id === chosen} onClick={() => choose(tile)} draggable
-                onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", tile.id); setHeld(tile.id); }} onDragEnd={() => { setHeld(null); setOver(null); }}>
-                {tile.kind === "button" ? <Picture name={tile.icon} /> : <Icon size={28} strokeWidth={1.7} aria-hidden="true" />}
-                <span>{tile.kind === "button" ? tile.label : t(`kind.${tile.kind}`)}</span>
-              </button>
-            </li>
-          );
-        })}
-        <li><button type="button" className="add" aria-pressed={chosen !== undefined && page.tiles.every((tile) => tile.id !== chosen)} onClick={() => choose(fresh("button", crypto.randomUUID()))}><Plus size={26} aria-hidden="true" /><span>{t("add")}</span></button></li>
-      </ul>
+      <Sheet overview={overview} page={page} chosen={chosen} t={t} run={run} choose={choose} held={held} setHeld={setHeld} target={target} />
     </main>
   );
 }

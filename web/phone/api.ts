@@ -1,4 +1,4 @@
-import type { Kind, Swipe } from "../tile";
+import type { Kind, Room, Swipe } from "../tile";
 import type { Language } from "../words";
 
 interface Place<K extends Kind> { id: string; w: number; h: number; kind: K }
@@ -6,7 +6,7 @@ export type Tile =
   | (Place<"button"> & { label: string; icon: string })
   | (Place<"timer"> & { minutes: number })
   | Place<Exclude<Kind, "button" | "timer">>;
-export interface Page { id: string; tiles: Tile[] }
+export interface Page { id: string; tiles: Tile[]; wide?: number; tall?: number }
 export interface Layout { revision: number; language: Language; swipe: Swipe; pages: Page[] }
 export interface Limit { scope: string | null; minutes: number | null; usedPercent: number; resetsAt: number | null }
 export interface Plan { id: string; name: string; limits: Limit[] }
@@ -49,6 +49,7 @@ export const api = {
   speakers: () => ask("speakers", {}),
   volume: (percent: number) => ask("volume", { percent }),
   media: (track: "previous" | "play" | "next") => ask("media", { track }),
+  screen: (id: string, room: Room) => ask("screen", { id, name: deviceName(navigator.userAgent, navigator.maxTouchPoints), ...room }),
   pair: (code: string, name: string) => ask("pair", { code, name }),
 };
 

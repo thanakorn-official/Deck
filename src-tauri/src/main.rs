@@ -20,9 +20,9 @@ use noah::{Noah, Program};
 use noah_kit::badge::{self, Mood};
 use noah_kit::selfupdate::{self, After, SelfUpdate, State};
 use noah_kit::{HIDDEN_ARG, autostart, card};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use server::Way;
-use settings::{Action, Language, MOST_PAGES, MOST_TILES, Page, Swipe, Tile};
+use settings::{Action, Language, MOST_COLUMNS, MOST_PAGES, MOST_TILES, Page, Screen, Swipe, Tile};
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -86,6 +86,7 @@ struct PairedView {
 #[serde(rename_all = "camelCase")]
 struct Overview {
     pages: Vec<Page>,
+    screens: Vec<Screen>,
     swipe: Swipe,
     language: Language,
     keep_running: bool,
@@ -128,6 +129,7 @@ fn overview(app: AppHandle, deck: Known<'_>, links: tauri::State<'_, Links>) -> 
             .collect(),
         pairing: deck.code().is_some(),
         pages: settings.pages,
+        screens: settings.screens,
         swipe: settings.swipe,
         language: settings.language,
         keep_running: settings.keep_running,
@@ -218,6 +220,8 @@ fn add_page(deck: Known<'_>, id: String) -> Answer {
         pages.push(Page {
             id,
             tiles: Vec::new(),
+            wide: None,
+            tall: None,
         });
         Ok(())
     })
@@ -241,6 +245,49 @@ fn remove_page(deck: Known<'_>, id: String) -> Answer {
         if pages.len() > 1 {
             pages.retain(|page| page.id != id);
         }
+        Ok(())
+    })
+}
+
+/// A new size for a tile.
+#[derive(Deserialize)]
+struct Resized {
+    id: String,
+    w: u8,
+    h: u8,
+}
+
+/// How many columns a page has on screens that lie down (`wide`) or stand up, and with it the new size of
+/// a tile. A size only makes sense in the grid it was drawn in, so that grid stays.
+#[tauri::command(async)]
+fn shape_page(
+    deck: Known<'_>,
+    id: String,
+    wide: bool,
+    columns: Option<u8>,
+    tile: Option<Resized>,
+) -> Answer {
+    if columns.is_some_and(|columns| !(2..=MOST_COLUMNS).contains(&columns)) {
+        return Err(Problem::Button);
+    }
+    change_pages(&deck, |pages| {
+        let Some(page) = pages.iter_mut().find(|page| page.id == id) else {
+            return Ok(());
+        };
+        if let Some(Resized { id, w, h }) = tile
+            && let Some(tile) = page.tiles.iter_mut().find(|tile| tile.id == id)
+        {
+            let resized = Tile {
+                w,
+                h,
+                ..tile.clone()
+            };
+            if !resized.is_sound() {
+                return Err(Problem::Button);
+            }
+            *tile = resized;
+        }
+        *(if wide { &mut page.wide } else { &mut page.tall }) = columns;
         Ok(())
     })
 }
@@ -637,6 +684,7 @@ fn main() {
             add_page,
             move_page,
             remove_page,
+            shape_page,
             set_swipe,
             try_action,
             choose_file,

@@ -2,10 +2,10 @@ import { translator } from "../words";
 import type { Problem } from "./api";
 
 const th = {
-  panel: "แผง", pages: "หน้าของแผง", page: "หน้า {number}", boardHint: "เลือกเพื่อแก้ ลากเพื่อย้าย หรือลากไปวางบนชื่อหน้าอื่น", add: "เพิ่ม",
+  panel: "แผง", pages: "หน้าของแผง", page: "หน้า {number}", boardHint: "เลือกเพื่อแก้ ลากเพื่อย้าย ลากขอบเพื่อปรับขนาด หรือลากไปวางบนชื่อหน้าอื่น", add: "เพิ่ม",
   addPage: "เพิ่มหน้า", pageEarlier: "ย้ายหน้านี้ไปก่อนหน้า", pageLater: "ย้ายหน้านี้ไปถัดไป", removePage: "ลบหน้านี้", removePageSure: "หน้านี้มีของอยู่ {count} อย่าง ลบแล้วเอากลับมาไม่ได้",
   swipe: "ปัดไปทางไหนเพื่อไปหน้าถัดไป", "swipe.left": "ซ้าย", "swipe.right": "ขวา", "swipe.up": "ขึ้น", "swipe.down": "ลง",
-  shows: "แสดงอะไร", size: "ขนาด", sizeOf: "กว้าง {w} สูง {h}", onPage: "อยู่หน้า", minutes: "นาที",
+  shows: "แสดงอะไร", sizeOf: "กว้าง {w} สูง {h}", sizeHint: "ลากขอบหรือมุมของช่องบนแผงเพื่อปรับขนาด หรือกด Shift กับลูกศร", screen: "จอที่ดู", phone: "มือถือ", tablet: "แท็บเล็ต", columns: "คอลัมน์", fewer: "ลดคอลัมน์", more: "เพิ่มคอลัมน์", auto: "อัตโนมัติ", noScreen: "ยังไม่มีเครื่องไหนเปิดแผง ขนาดจอนี้เป็นตัวอย่าง", onPage: "อยู่หน้า", minutes: "นาที",
   "kind.button": "ปุ่ม", "kind.mic": "ไมค์", "kind.volume": "เสียง", "kind.clock": "นาฬิกา", "kind.media": "เพลง", "kind.system": "การทำงานของคอม", "kind.battery": "แบตคอม", "kind.usage": "โควตา AI", "kind.timer": "จับเวลา",
   "about.button": "กดแล้วส่งคีย์ เปิดโปรแกรม เปิดเว็บ หรือล็อกคอม", "about.mic": "เปิดและปิดไมค์ของคอม สีบอกว่าตอนนี้เปิดหรือปิด", "about.volume": "เลื่อนหรือแตะเพื่อปรับเสียงของคอม",
   "about.clock": "เวลาและวันที่", "about.media": "ชื่อเพลง ปก และปุ่มควบคุม จากโปรแกรมที่เล่นอยู่บนคอม", "about.system": "CPU แรม และความเร็วเน็ตของคอมตอนนี้",
@@ -36,10 +36,10 @@ const th = {
 };
 export type Key = keyof typeof th;
 const en: Record<Key, string> = {
-  panel: "Panel", pages: "Pages of the panel", page: "Page {number}", boardHint: "Choose one to change it. Drag to move it, also onto the name of another page.", add: "Add",
+  panel: "Panel", pages: "Pages of the panel", page: "Page {number}", boardHint: "Choose one to change it. Drag it to move it, also onto the name of another page. Pull its edge to resize it.", add: "Add",
   addPage: "Add a page", pageEarlier: "Move this page earlier", pageLater: "Move this page later", removePage: "Remove this page", removePageSure: "There are {count} things on this page. They cannot be brought back.",
   swipe: "Swipe this way for the next page", "swipe.left": "Left", "swipe.right": "Right", "swipe.up": "Up", "swipe.down": "Down",
-  shows: "What it shows", size: "Size", sizeOf: "{w} wide, {h} high", onPage: "On page", minutes: "Minutes",
+  shows: "What it shows", sizeOf: "{w} wide, {h} high", sizeHint: "Pull an edge or a corner on the panel to change its size, or press Shift with an arrow key.", screen: "Shown as on", phone: "Phone", tablet: "Tablet", columns: "Columns", fewer: "Fewer columns", more: "More columns", auto: "Automatic", noScreen: "No device has opened the panel yet. This screen is an example.", onPage: "On page", minutes: "Minutes",
   "kind.button": "Button", "kind.mic": "Microphone", "kind.volume": "Sound", "kind.clock": "Clock", "kind.media": "Music", "kind.system": "How busy the PC is", "kind.battery": "PC battery", "kind.usage": "AI limits", "kind.timer": "Timer",
   "about.button": "Presses keys, opens a program or a web page, or locks the PC.", "about.mic": "Switches the PC's microphone. The color says whether it is on.", "about.volume": "Drag or tap to set the PC's sound.",
   "about.clock": "The time and the date.", "about.media": "Title, cover and controls of what plays on the PC.", "about.system": "Processor, memory and network speed of the PC right now.",

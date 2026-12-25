@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { Kind, Swipe } from "../tile";
+import type { Kind, Room, Swipe } from "../tile";
 import type { Language } from "../words";
 
 export type Action =
@@ -14,11 +14,14 @@ export type Tile =
   | (Place<"button"> & { label: string; icon: string; action: Action })
   | (Place<"timer"> & { minutes: number })
   | Place<Exclude<Kind, "button" | "timer">>;
-export interface Page { id: string; tiles: Tile[] }
+export interface Page { id: string; tiles: Tile[]; wide?: number; tall?: number }
+export interface Screen extends Room { id: string; name: string }
 export interface UsbDevice { serial: string; name: string; standing: "ready" | "unauthorized" | "offline"; linked: boolean; app: "missing" | "old" | "ready" | null }
 export interface Options { keepRunning: boolean; autoUpdate: boolean; language: Language }
 export interface Overview extends Options {
   pages: Page[];
+  /** The devices that have shown the panel, the latest first. */
+  screens: Screen[];
   swipe: Swipe;
   startWithWindows: boolean;
   adb: boolean;
@@ -49,6 +52,8 @@ export const api = {
   addPage: (id: string) => invoke<void>("add_page", { id }),
   movePage: (id: string, to: number) => invoke<void>("move_page", { id, to }),
   removePage: (id: string) => invoke<void>("remove_page", { id }),
+  /** Fixes the columns of a page on screens that lie down or stand up, or lets each device choose again. */
+  shapePage: (id: string, wide: boolean, columns: number | null, tile: { id: string; w: number; h: number } | null) => invoke<void>("shape_page", { id, wide, columns, tile }),
   setSwipe: (swipe: Swipe) => invoke<void>("set_swipe", { swipe }),
   tryAction: (action: Action) => invoke<void>("try_action", { action }),
   chooseFile: () => invoke<string | null>("choose_file"),

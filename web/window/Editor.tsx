@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRight, FolderOpen, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ICONS, isIcon, Picture } from "../icons";
 import { cap, MODIFIERS, parse, pressed, write, type Combination } from "../keys";
-import { KINDS, SIZES } from "../tile";
+import { KINDS } from "../tile";
 import { failures, isFailure, type Language } from "../words";
 import { api, type Action, type Page, type Tile } from "./api";
 import type { T } from "./i18n";
@@ -111,6 +111,9 @@ export function Editor({ tile, page, pages, language, t, run, close }: {
   const [draft, setDraft] = useState(tile);
   const at = page.tiles.findIndex((one) => one.id === tile.id);
   const isNew = at < 0;
+  // Pulled at the edges meanwhile.
+  const { w, h } = page.tiles[at] ?? draft;
+  const size = { w, h };
   const move = (to: number) => void run(api.moveTile(tile.id, page.id, to));
   return (
     <>
@@ -136,15 +139,8 @@ export function Editor({ tile, page, pages, language, t, run, close }: {
       <Hint>{t(`about.${draft.kind}`)}</Hint>
       {draft.kind === "timer" && <Field label={t("minutes")} type="number" min={1} max={600} value={draft.minutes || ""} onChange={(event) => setDraft({ ...draft, minutes: Math.min(600, Math.max(0, Math.round(Number(event.target.value)))) })} />}
       {draft.kind === "button" && <ButtonFields draft={draft} saved={tile} language={language} t={t} change={(part) => setDraft((before) => (before.kind === "button" ? { ...before, ...part } : before))} />}
-      <fieldset className="sizes">
-        <legend>{t("size")}</legend>
-        {SIZES[draft.kind].map(([w, h]) => (
-          <button key={`${w}${h}`} type="button" aria-label={t("sizeOf", { w, h })} title={t("sizeOf", { w, h })} aria-pressed={draft.w === w && draft.h === h} onClick={() => setDraft({ ...draft, w, h })}>
-            <i style={{ width: w * 13 + (w - 1) * 3, height: h * 13 + (h - 1) * 3 }} />
-          </button>
-        ))}
-      </fieldset>
-      <Actions fill><Button kind="primary" onClick={() => void run(api.saveTile(page.id, draft)).then((ok) => { if (ok) close(); })}>{t(isNew ? "add" : "save")}</Button></Actions>
+      {!isNew && <Hint>{t("sizeHint")}</Hint>}
+      {(isNew || draft.kind === "button" || draft.kind === "timer") && <Actions fill><Button kind="primary" onClick={() => void run(api.saveTile(page.id, { ...draft, ...size })).then((ok) => { if (ok) close(); })}>{t(isNew ? "add" : "save")}</Button></Actions>}
       {!isNew && pages.length > 1 && (
         <Choice label={t("onPage")} value={page.id} options={pages.map((one, index) => [one.id, String(index + 1)] as const)} onPick={(to) => { void run(api.moveTile(tile.id, to, Number.MAX_SAFE_INTEGER)).then((ok) => { if (ok) close(); }); }} />
       )}

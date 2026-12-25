@@ -2,7 +2,7 @@
 import { IconButton, Moai } from "@noah/ui";
 import { Coffee, Maximize, SunMoon } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { arrange, type Swipe } from "../tile";
+import { arrange, isWide, places, type Room, type Swipe } from "../tile";
 import { failures, isFailure } from "../words";
 import { api, deviceName, Refusal, type Layout, type Page, type State } from "./api";
 import { kept } from "./kept";
@@ -47,16 +47,21 @@ function useTheme() {
   };
 }
 
-interface Room { width: number; height: number; gap: number }
+/** By this the PC tells two devices of the same name apart. */
+const ME = kept.get("screen") ?? Array.from({ length: 4 }, () => Math.random().toString(36).slice(2, 7).padEnd(5, "0")).join("");
+kept.set("screen", ME);
 type Shared = Doing & { t: T; language: Layout["language"]; state: State; paged: boolean; room: Room };
 
 const Sheet = memo(function Sheet({ page, number, room, ...rest }: Shared & { page: Page; number: number }) {
-  const { columns, w, h } = useMemo(() => arrange(page.tiles, room.width, room.height, room.gap), [page.tiles, room]);
+  const { grid, at } = useMemo(() => {
+    const grid = arrange(page.tiles, room, isWide(room) ? page.wide : page.tall);
+    return { grid, at: places(page.tiles, grid.columns).at };
+  }, [page, room]);
   return (
     <section className="page" aria-label={rest.t("page", { number })}>
       {page.tiles.length === 0 ? <p className="empty">{rest.t("empty")}</p> : (
-        <div className="grid" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gridAutoRows: `${Math.floor(h)}px`, gap: room.gap }}>
-          {page.tiles.map((tile) => <Place key={tile.id} tile={tile} cell={{ w, h }} gap={room.gap} {...rest} />)}
+        <div className="grid" style={{ gridTemplateColumns: `repeat(${grid.columns}, minmax(0, 1fr))`, gridAutoRows: `${grid.h}px`, gap: grid.gap }}>
+          {page.tiles.map((tile, index) => <Place key={tile.id} tile={tile} at={at[index]!} grid={grid} {...rest} />)}
         </div>
       )}
     </section>
@@ -76,14 +81,21 @@ function Pager({ pages, swipe, at, onPage, ...rest }: Omit<Shared, "room" | "pag
     const measure = () => {
       const width = element.clientWidth;
       const height = element.clientHeight;
-      const gap = width >= 700 && height >= 420 ? 14 : height < 340 ? 7 : 10;
-      setRoom((before) => (before?.width === width && before.height === height ? before : { width, height, gap }));
+      setRoom((before) => (before?.width === width && before.height === height ? before : { width, height }));
     };
     measure();
     const watch = new ResizeObserver(measure);
     watch.observe(element);
     return () => watch.disconnect();
   }, []);
+
+  // The window on the PC shows a page as it is here, so it has to know how much room there is. If that fails, the
+  // next turn of the device tells it.
+  useEffect(() => {
+    if (!room) return;
+    const timer = setTimeout(() => { void api.screen(ME, room).catch(() => {}); }, 500);
+    return () => clearTimeout(timer);
+  }, [room]);
 
   const go = useCallback((to: number, smooth: boolean) => {
     const element = box.current;

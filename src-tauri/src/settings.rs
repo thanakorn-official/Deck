@@ -4,8 +4,11 @@ pub const PORT: u16 = 8765;
 /// More than this does not fit on a phone.
 pub const MOST_TILES: usize = 30;
 pub const MOST_PAGES: usize = 12;
-/// No phone shows fewer cells side by side.
-pub const WIDEST: u8 = 3;
+/// Cells side by side. A device that shows fewer makes a wide tile as wide as itself.
+pub const MOST_COLUMNS: u8 = 12;
+const HIGHEST: u8 = 8;
+/// Screens that are remembered, the latest first.
+pub const MOST_SCREENS: usize = 6;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -83,7 +86,9 @@ impl Tile {
             Show::Timer { minutes } => (1..=600).contains(minutes),
             _ => true,
         };
-        show && !self.id.is_empty() && (1..=WIDEST).contains(&self.w) && (1..=3).contains(&self.h)
+        show && !self.id.is_empty()
+            && (1..=MOST_COLUMNS).contains(&self.w)
+            && (1..=HIGHEST).contains(&self.h)
     }
 }
 
@@ -105,6 +110,30 @@ impl Action {
 pub struct Page {
     pub id: String,
     pub tiles: Vec<Tile>,
+    /// The columns the user chose for screens that lie down and that stand up. Without a choice each
+    /// device takes as many as fit it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wide: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tall: Option<u8>,
+}
+
+/// The room a device has for a page, in its own pixels, so that the window can show a page as it will be.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Screen {
+    pub id: String,
+    pub name: String,
+    pub width: u16,
+    pub height: u16,
+}
+
+impl Screen {
+    pub fn is_sound(&self) -> bool {
+        (8..=40).contains(&self.id.len())
+            && self.id.chars().all(|c| c.is_ascii_alphanumeric())
+            && (200..=8000).contains(&self.width)
+            && (120..=8000).contains(&self.height)
+    }
 }
 
 /// Where the finger goes to get to the next page.
@@ -142,6 +171,7 @@ pub struct Settings {
     pub port: u16,
     pub pages: Vec<Page>,
     pub swipe: Swipe,
+    pub screens: Vec<Screen>,
     /// Devices on USB that are left alone, by serial number.
     pub usb_off: Vec<String>,
     pub wifi: bool,
@@ -160,6 +190,7 @@ struct Stored {
     pages: Option<Vec<Page>>,
     buttons: Option<Vec<OldButton>>,
     swipe: Swipe,
+    screens: Vec<Screen>,
     usb_off: Vec<String>,
     wifi: bool,
     paired: Vec<Paired>,
@@ -183,6 +214,7 @@ impl Default for Stored {
             pages: None,
             buttons: None,
             swipe: Swipe::default(),
+            screens: Vec::new(),
             usb_off: Vec::new(),
             wifi: false,
             paired: Vec::new(),
@@ -205,6 +237,7 @@ impl From<Stored> for Settings {
             pages: (stored.pages.filter(|pages| !pages.is_empty()))
                 .unwrap_or_else(|| first_pages(buttons.unwrap_or_else(first_buttons))),
             swipe: stored.swipe,
+            screens: stored.screens,
             usb_off: stored.usb_off,
             wifi: stored.wifi,
             paired: stored.paired,
@@ -251,6 +284,8 @@ fn first_pages(buttons: Vec<Tile>) -> Vec<Page> {
         Page {
             id: "main".into(),
             tiles,
+            wide: None,
+            tall: None,
         },
         Page {
             id: "look".into(),
@@ -262,6 +297,8 @@ fn first_pages(buttons: Vec<Tile>) -> Vec<Page> {
                 tile("usage", 2, 2, Show::Usage),
                 tile("timer", 1, 2, Show::Timer { minutes: 25 }),
             ],
+            wide: None,
+            tall: None,
         },
     ]
 }
@@ -342,7 +379,7 @@ mod tests {
         for wrong in [
             button("a", " ", "star", Action::Lock),
             Tile {
-                w: 4,
+                w: MOST_COLUMNS + 1,
                 ..good.clone()
             },
             Tile {

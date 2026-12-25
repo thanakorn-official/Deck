@@ -4,6 +4,7 @@ import { Button, Logo, Meters } from "@noah/ui";
 import { ArrowDown, ArrowUp, BatteryCharging, BatteryMedium, Mic, MicOff, Minus, Music, Pause, Play, Plug, Plus, RotateCcw, SkipBack, SkipForward, Volume2, VolumeX } from "lucide-react";
 import { memo, useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { Picture } from "../icons";
+import { span, type Grid, type Size } from "../tile";
 import type { Language } from "../words";
 import { api, type Media as Playing, type Pc, type Plan, type Sound as Level, type State, type Tile } from "./api";
 import { buzz, kept } from "./kept";
@@ -275,13 +276,13 @@ const Key = memo(function Key({ id, label, icon, run }: Doing & { id: string; la
   return <button type="button" className="key" onClick={() => { buzz(15); run(api.press(id)); }}><Picture name={icon} /><span>{label}</span></button>;
 });
 
-function Content({ tile, state, paged, ...common }: Common & { tile: Tile; state: State; paged: boolean }) {
+function Content({ tile, state, paged, lying, tall, ...common }: Common & { tile: Tile; state: State; paged: boolean; lying: boolean; tall: boolean }) {
   switch (tile.kind) {
     case "button": return <Key id={tile.id} label={tile.label} icon={tile.icon} run={common.run} fail={common.fail} />;
     case "mic": return <MicKey muted={state.sound?.micMuted ?? null} paged={paged} {...common} />;
-    case "volume": return <Volume sound={state.sound} lying={tile.w > tile.h} {...common} />;
+    case "volume": return <Volume sound={state.sound} lying={lying} {...common} />;
     case "clock": return <Clock language={common.language} />;
-    case "media": return <Media media={state.media} tall={tile.h > 1} {...common} />;
+    case "media": return <Media media={state.media} tall={tall} {...common} />;
     case "system": return <System pc={state.pc} t={common.t} />;
     case "battery": return <Battery level={state.pc?.battery?.level ?? null} charging={state.pc?.battery?.charging ?? false} t={common.t} />;
     case "usage": return <Usage plans={state.usage} t={common.t} language={common.language} />;
@@ -290,8 +291,14 @@ function Content({ tile, state, paged, ...common }: Common & { tile: Tile; state
 }
 
 /** A tile at its place. Its size in pixels lets what is in it grow along, on browsers without container units too. */
-export function Place({ tile, cell, gap, ...rest }: Common & { tile: Tile; state: State; paged: boolean; cell: { w: number; h: number }; gap: number }) {
-  const px = (count: number, size: number) => `${Math.floor(count * size + (count - 1) * gap)}px`;
-  const style = { gridColumn: `span ${tile.w}`, gridRow: `span ${tile.h}`, "--w": px(tile.w, cell.w), "--h": px(tile.h, cell.h) } as CSSProperties;
-  return <div className="place" style={style}><Content tile={tile} {...rest} /></div>;
+export function Place({ tile, at, grid, ...rest }: Common & { tile: Tile; state: State; paged: boolean; at: Size & { x: number; y: number }; grid: Grid }) {
+  const w = Math.floor(span(at.w, grid.w, grid.gap));
+  const h = Math.floor(span(at.h, grid.h, grid.gap));
+  const style = { gridColumn: `${at.x + 1} / span ${at.w}`, gridRow: `${at.y + 1} / span ${at.h}`, "--w": `${w}px`, "--h": `${h}px` } as CSSProperties;
+  // The same cells are low on one device and high on another, so the pixels say how a tile is laid out.
+  return (
+    <div className="place" style={style} data-flat={h < 120 && w > h * 2 ? "" : undefined} data-narrow={w < 300 ? "" : undefined}>
+      <Content tile={tile} lying={at.w > at.h || w > h * 1.3} tall={at.h > 1 && h >= 180} {...rest} />
+    </div>
+  );
 }

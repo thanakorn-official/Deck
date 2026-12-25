@@ -3,7 +3,7 @@
 
 use crate::deck::Deck;
 use crate::hands::{Done, Failure};
-use crate::settings::{Action, Show};
+use crate::settings::{Action, MOST_SCREENS, Screen, Show};
 use axum::extract::{DefaultBodyLimit, Path, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
@@ -280,6 +280,23 @@ async fn media(State(door): State<Door>, Json(Media { track }): Json<Media>) -> 
     )
 }
 
+/// A device says how much room it has, whenever that changes.
+async fn screen(State(door): State<Door>, Json(mut screen): Json<Screen>) -> Response {
+    if !screen.is_sound() {
+        return refuse(StatusCode::BAD_REQUEST, "refused");
+    }
+    screen.name = screen.name.trim().chars().take(40).collect();
+    let saved = door.deck.change(|settings| {
+        settings.screens.retain(|known| known.id != screen.id);
+        settings.screens.insert(0, screen);
+        settings.screens.truncate(MOST_SCREENS);
+    });
+    match saved {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "disk"),
+    }
+}
+
 #[derive(Deserialize)]
 struct Pair {
     code: String,
@@ -313,7 +330,8 @@ pub fn router(deck: Arc<Deck>, way: Way, port: u16) -> Router {
         .route("/api/mic", post(mic))
         .route("/api/speakers", post(speakers))
         .route("/api/volume", post(volume))
-        .route("/api/media", post(media));
+        .route("/api/media", post(media))
+        .route("/api/screen", post(screen));
     if way == Way::Wifi {
         router = router.route("/api/pair", post(pair));
     }
@@ -449,6 +467,25 @@ mod tests {
         let text = seen.text().await.unwrap();
         assert!(text.contains("Discord") && !text.contains("Update.exe"));
         assert!(text.contains(r#""kind":"mic""#) && text.contains(r#""swipe":"left""#));
+    }
+
+    #[tokio::test]
+    async fn the_latest_screen_comes_first_and_only_once() {
+        let test = Test::new(Way::Usb).await;
+        let tell = |id: &str, width: u32| {
+            let screen = json!({ "id": id, "name": " Tablet ", "width": width, "height": 700 });
+            status(test.post("/api/screen", screen))
+        };
+        assert_eq!(tell("aaaaaaaa", 1200).await, 204);
+        assert_eq!(tell("bbbbbbbb", 400).await, 204);
+        assert_eq!(tell("aaaaaaaa", 720).await, 204);
+        for wrong in [tell("a", 1200), tell("../../..", 1200), tell("aaaaaaaa", 3)] {
+            assert_eq!(wrong.await, 400);
+        }
+        let screens = test.deck.settings().screens;
+        let known: Vec<_> = screens.iter().map(|s| (&*s.id, s.width)).collect();
+        assert_eq!(known, [("aaaaaaaa", 720), ("bbbbbbbb", 400)]);
+        assert_eq!(screens[0].name, "Tablet");
     }
 
     /// Reads events until one holds `part`.
