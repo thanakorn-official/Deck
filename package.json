@@ -1,6 +1,6 @@
 {
   "name": "noah-deck",
-  "version": "1.0.1",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.34.7",
@@ -9,11 +9,12 @@
     "dev": "tauri dev",
     "tauri": "tauri",
     "vite": "vite",
+    "android": "node scripts/android.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
   },
   "dependencies": {
-    "@noah/ui": "https://github.com/thanakorn-official/NOAH/releases/download/ui-v0.3.1/noah-ui-0.3.1.tgz",
+    "@noah/ui": "https://github.com/thanakorn-official/NOAH/releases/download/ui-v0.4.1/noah-ui-0.4.1.tgz",
     "@tauri-apps/api": "^2.13.0",
     "lucide-react": "^1.89.0",
     "react": "^19.3.1",

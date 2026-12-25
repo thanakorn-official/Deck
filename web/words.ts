@@ -24,4 +24,4 @@ export const failures: Record<Language, Record<Failure, string>> = {
     notInstalled: "This program is not installed. Get it from NOAH first.",
   },
 };
-export const isFailure = (text: unknown): text is Failure => typeof text === "string" && Object.hasOwn(failures.en, text);
+export const isFailure = (text: unknown): text is Failure => typeof text === "string" && text in failures.en;

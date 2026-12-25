@@ -9,6 +9,22 @@ use tokio::process::Command;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const PATIENCE: Duration = Duration::from_secs(15);
+/// Some phones ask on their screen first whether the app may be installed.
+const INSTALL_PATIENCE: Duration = Duration::from_secs(120);
+
+/// Deck's own app for Android, made by `scripts/android.mjs`.
+const APK: &[u8] = include_bytes!("../app/deck.apk");
+const APK_VERSION: &str = include_str!("../app/version");
+const PACKAGE: &str = "app.noah.deck";
+
+/// Whether Deck's app is on a device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum App {
+    Missing,
+    Old,
+    Ready,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,6 +42,8 @@ pub struct UsbDevice {
     pub standing: Standing,
     /// Its localhost leads here.
     pub linked: bool,
+    /// None until it was looked at.
+    pub app: Option<App>,
 }
 
 #[derive(Clone)]
@@ -69,8 +87,12 @@ impl Adb {
 
     /// What adb printed, if it went well.
     async fn run(&self, args: &[&str]) -> Option<String> {
+        self.run_for(PATIENCE, args).await
+    }
+
+    async fn run_for(&self, patience: Duration, args: &[&str]) -> Option<String> {
         let mut command = self.command(args);
-        let output = tokio::time::timeout(PATIENCE, command.output()).await;
+        let output = tokio::time::timeout(patience, command.output()).await;
         let output = output.ok()?.ok()?;
         (output.status.success()).then(|| String::from_utf8_lossy(&output.stdout).into_owned())
     }
@@ -104,6 +126,50 @@ impl Adb {
     }
 }
 
+impl Adb {
+    /// None if the device did not say.
+    pub async fn app(&self, serial: &str) -> Option<App> {
+        let args = ["-s", serial, "shell", "dumpsys", "package", PACKAGE];
+        Some(app_in(&self.run(&args).await?))
+    }
+
+    pub async fn install(&self, serial: &str) -> bool {
+        let file = std::env::temp_dir().join(format!("noah-deck-{APK_VERSION}.apk"));
+        if tokio::fs::write(&file, APK).await.is_err() {
+            return false;
+        }
+        let path = file.to_string_lossy();
+        let args = ["-s", serial, "install", "-r", &path];
+        let said = self.run_for(INSTALL_PATIENCE, &args).await;
+        let _ = tokio::fs::remove_file(&file).await;
+        // Older versions of adb end well even if the device said no.
+        said.is_some_and(|said| said.contains("Success"))
+    }
+
+    /// Opens the app, and lets it know the way over Wi-Fi if there is one.
+    pub async fn open_app(&self, serial: &str, port: u16, invitation: Option<&str>) -> bool {
+        let (activity, port) = (format!("{PACKAGE}/.Main"), port.to_string());
+        let mut args = vec!["-s", serial, "shell", "am", "start", "-n", &activity];
+        args.extend(["--ei", "port", &port]);
+        // The shell of the device reads this once more.
+        let quoted = invitation.map(|url| format!("'{url}'"));
+        if let Some(url) = &quoted {
+            args.extend(["--es", "wifi", url]);
+        }
+        (self.run(&args).await).is_some_and(|said| !said.contains("Error"))
+    }
+}
+
+/// Reads what `dumpsys package` says of our app; of one it does not have it says nothing useful.
+fn app_in(text: &str) -> App {
+    let mut versions = (text.lines()).filter_map(|line| line.trim().strip_prefix("versionName="));
+    match versions.next() {
+        None => App::Missing,
+        Some(version) if version == APK_VERSION.trim() => App::Ready,
+        Some(_) => App::Old,
+    }
+}
+
 impl AsRef<Path> for Adb {
     fn as_ref(&self) -> &Path {
         &self.0
@@ -128,6 +194,7 @@ fn parse(text: &str) -> Vec<UsbDevice> {
             name: model.unwrap_or(serial).replace('_', " "),
             standing,
             linked: false,
+            app: None,
         })
     };
     text.lines().filter_map(device).collect()
@@ -136,6 +203,21 @@ fn parse(text: &str) -> Vec<UsbDevice> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_app_on_a_device_is_ours_older_or_missing() {
+        assert_eq!(
+            app_in("Unable to find package: app.noah.deck"),
+            App::Missing
+        );
+        assert_eq!(
+            app_in("    versionCode=1\r\n    versionName=000\r\n"),
+            App::Old
+        );
+        let ours = format!("    versionName={APK_VERSION}\r\n");
+        assert_eq!(app_in(&ours), App::Ready);
+        assert!(APK.starts_with(b"PK"));
+    }
 
     #[test]
     fn devices_are_read_from_what_adb_prints() {

@@ -5,20 +5,25 @@ mod adb;
 mod deck;
 mod hands;
 mod keys;
+mod live;
+mod media;
 mod noah;
+mod pc;
 mod server;
 mod settings;
 mod sound;
 
-use adb::{Adb, UsbDevice};
+use adb::{Adb, App, UsbDevice};
 use deck::{CODE_AGE, Deck};
 use hands::{Failure, ThisPc};
 use noah::{Noah, Program};
+use noah_kit::badge::{self, Mood};
 use noah_kit::selfupdate::{self, After, SelfUpdate, State};
-use noah_kit::{HIDDEN_ARG, autostart};
+use noah_kit::{HIDDEN_ARG, autostart, card};
 use serde::Serialize;
 use server::Way;
-use settings::{Button, Language, MOST_BUTTONS};
+use settings::{Action, Language, MOST_PAGES, MOST_TILES, Page, Swipe, Tile};
+use std::collections::HashMap;
 use std::net::{Ipv4Addr, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -44,6 +49,8 @@ enum Problem {
     Full,
     /// The page did not open on the device.
     Device,
+    /// The app did not get onto the device.
+    Install,
 }
 
 type Answer<T = ()> = Result<T, Problem>;
@@ -56,9 +63,13 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 struct Links {
     adb: Option<Adb>,
     usb: Mutex<Vec<UsbDevice>>,
+    /// Whether each device on USB has the app, by serial number.
+    apps: Mutex<HashMap<String, App>>,
     usb_port_taken: Arc<AtomicBool>,
     wifi_port_taken: Arc<AtomicBool>,
     wifi: Mutex<Option<JoinHandle<()>>>,
+    /// The number of devices the tray shows now.
+    said: Mutex<Option<usize>>,
 }
 
 type Known<'a> = tauri::State<'a, Arc<Deck>>;
@@ -74,7 +85,8 @@ struct PairedView {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Overview {
-    buttons: Vec<Button>,
+    pages: Vec<Page>,
+    swipe: Swipe,
     language: Language,
     keep_running: bool,
     auto_update: bool,
@@ -115,7 +127,8 @@ fn overview(app: AppHandle, deck: Known<'_>, links: tauri::State<'_, Links>) -> 
             })
             .collect(),
         pairing: deck.code().is_some(),
-        buttons: settings.buttons,
+        pages: settings.pages,
+        swipe: settings.swipe,
         language: settings.language,
         keep_running: settings.keep_running,
         auto_update: settings.auto_update,
@@ -137,48 +150,112 @@ fn address() -> Option<Ipv4Addr> {
     }
 }
 
-/// Saves a changed button, or a new one at the end.
+/// Changes the pages, and answers what the change says.
+fn change_pages(deck: &Deck, change: impl FnOnce(&mut Vec<Page>) -> Answer) -> Answer {
+    deck.change(|settings| change(&mut settings.pages))
+        .map_err(|_| Problem::Disk)?
+}
+
+/// Saves a changed tile where it is, or a new one at the end of a page.
 #[tauri::command(async)]
-fn save_button(deck: Known<'_>, button: Button) -> Answer {
-    if !button.is_sound() {
+fn save_tile(deck: Known<'_>, page: String, tile: Tile) -> Answer {
+    if !tile.is_sound() {
         return Err(Problem::Button);
     }
-    deck.change(|settings| {
-        if let Some(old) = settings.buttons.iter_mut().find(|old| old.id == button.id) {
-            *old = button;
-        } else if settings.buttons.len() < MOST_BUTTONS {
-            settings.buttons.push(button);
-        } else {
-            return Err(Problem::Full);
+    change_pages(&deck, |pages| {
+        let mut tiles = pages.iter_mut().flat_map(|page| &mut page.tiles);
+        if let Some(old) = tiles.find(|old| old.id == tile.id) {
+            *old = tile;
+        } else if let Some(page) = pages.iter_mut().find(|one| one.id == page) {
+            if page.tiles.len() >= MOST_TILES {
+                return Err(Problem::Full);
+            }
+            page.tiles.push(tile);
         }
         Ok(())
     })
-    .map_err(|_| Problem::Disk)?
 }
 
+/// Puts a tile at a place of a page, which may be another one.
 #[tauri::command(async)]
-fn move_button(deck: Known<'_>, id: String, to: usize) -> Answer {
-    deck.change(|settings| {
-        let buttons = &mut settings.buttons;
-        if let Some(from) = buttons.iter().position(|button| button.id == id) {
-            let button = buttons.remove(from);
-            buttons.insert(to.min(buttons.len()), button);
+fn move_tile(deck: Known<'_>, id: String, page: String, to: usize) -> Answer {
+    change_pages(&deck, |pages| {
+        let full = |one: &Page| {
+            one.tiles.len() >= MOST_TILES && one.tiles.iter().all(|tile| tile.id != id)
+        };
+        match pages.iter().find(|one| one.id == page) {
+            Some(target) if full(target) => return Err(Problem::Full),
+            None => return Ok(()),
+            _ => {}
         }
+        let taken = pages.iter_mut().find_map(|page| {
+            let at = page.tiles.iter().position(|tile| tile.id == id)?;
+            Some(page.tiles.remove(at))
+        });
+        if let (Some(tile), Some(page)) = (taken, pages.iter_mut().find(|one| one.id == page)) {
+            page.tiles.insert(to.min(page.tiles.len()), tile);
+        }
+        Ok(())
     })
-    .map_err(|_| Problem::Disk)
 }
 
 #[tauri::command(async)]
-fn remove_button(deck: Known<'_>, id: String) -> Answer {
-    deck.change(|settings| settings.buttons.retain(|button| button.id != id))
+fn remove_tile(deck: Known<'_>, id: String) -> Answer {
+    change_pages(&deck, |pages| {
+        for page in pages {
+            page.tiles.retain(|tile| tile.id != id);
+        }
+        Ok(())
+    })
+}
+
+#[tauri::command(async)]
+fn add_page(deck: Known<'_>, id: String) -> Answer {
+    change_pages(&deck, |pages| {
+        if pages.len() >= MOST_PAGES {
+            return Err(Problem::Full);
+        }
+        pages.push(Page {
+            id,
+            tiles: Vec::new(),
+        });
+        Ok(())
+    })
+}
+
+#[tauri::command(async)]
+fn move_page(deck: Known<'_>, id: String, to: usize) -> Answer {
+    change_pages(&deck, |pages| {
+        if let Some(from) = pages.iter().position(|page| page.id == id) {
+            let page = pages.remove(from);
+            pages.insert(to.min(pages.len()), page);
+        }
+        Ok(())
+    })
+}
+
+/// The last page stays: without one there is nothing to show.
+#[tauri::command(async)]
+fn remove_page(deck: Known<'_>, id: String) -> Answer {
+    change_pages(&deck, |pages| {
+        if pages.len() > 1 {
+            pages.retain(|page| page.id != id);
+        }
+        Ok(())
+    })
+}
+
+#[tauri::command(async)]
+fn set_swipe(deck: Known<'_>, swipe: Swipe) -> Answer {
+    deck.change(|settings| settings.swipe = swipe)
         .map_err(|_| Problem::Disk)
 }
 
 /// Does what the button does, to see whether it works. The window words the failure as the phone does.
 #[tauri::command]
-async fn try_button(deck: Known<'_>, button: Button) -> Result<(), Failure> {
+async fn try_action(deck: Known<'_>, action: Action) -> Result<(), Failure> {
     let deck = deck.inner().clone();
-    server::perform(&deck, button.action)
+    server::perform(&deck, action)
         .await
         .unwrap_or(Err(Failure::Refused))
 }
@@ -223,12 +300,32 @@ async fn set_usb(
     Ok(())
 }
 
+/// Opens the panel on a device: in Deck's own app, which is installed first if need be, or in the browser.
 #[tauri::command]
-async fn open_on_device(deck: Known<'_>, links: tauri::State<'_, Links>, serial: String) -> Answer {
+async fn open_on_device(
+    deck: Known<'_>,
+    links: tauri::State<'_, Links>,
+    serial: String,
+    browser: bool,
+) -> Answer {
     let adb = links.adb.as_ref().ok_or(Problem::Device)?;
-    (adb.open_page(&serial, deck.settings().port).await)
-        .then_some(())
-        .ok_or(Problem::Device)
+    if browser {
+        let opened = adb.open_page(&serial, deck.settings().port).await;
+        return opened.then_some(()).ok_or(Problem::Device);
+    }
+    if adb.app(&serial).await != Some(App::Ready) && !adb.install(&serial).await {
+        return Err(Problem::Install);
+    }
+    lock(&links.apps).insert(serial.clone(), App::Ready);
+    // With Wi-Fi on, the app also learns the way that works without the cable.
+    let invitation = (deck.settings().wifi)
+        .then(|| invitation_url(&deck).ok().flatten())
+        .flatten();
+    let opened = adb
+        .open_app(&serial, deck.settings().port, invitation.as_deref())
+        .await;
+    look_at_usb(&deck, &links).await;
+    opened.then_some(()).ok_or(Problem::Device)
 }
 
 #[tauri::command(async)]
@@ -249,15 +346,25 @@ struct Invitation {
     seconds: u64,
 }
 
-/// Puts a new code on show for one device.
-#[tauri::command(async)]
-fn invite(deck: Known<'_>) -> Answer<Option<Invitation>> {
+/// The address of the panel over Wi-Fi, with a new code for one device.
+fn invitation_url(deck: &Deck) -> Answer<Option<String>> {
     let Some(address) = address() else {
         return Ok(None);
     };
     let code = deck.new_code().map_err(|_| Problem::Disk)?;
     // The part after # stays in the phone's browser until its page sends it back to us.
-    let url = format!("http://{address}:{}/#{code}", wifi_port(&deck));
+    Ok(Some(format!(
+        "http://{address}:{}/#{code}",
+        wifi_port(deck)
+    )))
+}
+
+/// Puts a new code on show for one device.
+#[tauri::command(async)]
+fn invite(deck: Known<'_>) -> Answer<Option<Invitation>> {
+    let Some(url) = invitation_url(&deck)? else {
+        return Ok(None);
+    };
     let qr = qrcode::QrCode::new(&url).map_err(|_| Problem::Disk)?;
     Ok(Some(Invitation {
         size: qr.width(),
@@ -362,9 +469,52 @@ fn serve_wifi(deck: &Arc<Deck>, links: &Links) {
 async fn look_at_usb(deck: &Deck, links: &Links) {
     if let Some(adb) = &links.adb {
         let settings = deck.settings();
-        let found = adb.link_all(settings.port, &settings.usb_off).await;
+        let mut found = adb.link_all(settings.port, &settings.usb_off).await;
+        // Asked once for each time a device is plugged in.
+        lock(&links.apps).retain(|serial, _| found.iter().any(|device| device.serial == *serial));
+        for device in found.iter_mut().filter(|device| device.linked) {
+            let known = lock(&links.apps).get(&device.serial).copied();
+            device.app = match known {
+                Some(app) => Some(app),
+                None => adb.app(&device.serial).await,
+            };
+            if let Some(app) = device.app {
+                lock(&links.apps).insert(device.serial.clone(), app);
+            }
+        }
         *lock(&links.usb) = found;
     }
+}
+
+/// How many devices are connected, on the icon and below it.
+fn show_in_tray(app: &AppHandle) {
+    let (deck, links) = (app.state::<Arc<Deck>>(), app.state::<Links>());
+    let settings = deck.settings();
+    let usb = lock(&links.usb)
+        .iter()
+        .filter(|device| device.linked)
+        .count();
+    let wifi = (settings.paired.iter())
+        .filter(|paired| settings.wifi && deck.is_here(&paired.id))
+        .count();
+    let count = usb + wifi;
+    let mut said = lock(&links.said);
+    let Some(tray) = app.tray_by_id(TRAY).filter(|_| *said != Some(count)) else {
+        return;
+    };
+    *said = Some(count);
+    let icon = tauri::include_image!("icons/32x32.png");
+    let icon = if count > 0 {
+        badge::dot(&icon, Mood::Good)
+    } else {
+        icon
+    };
+    let _ = tray.set_icon(Some(icon));
+    let _ = tray.set_tooltip(Some(match (count, settings.language) {
+        (0, _) => "Deck".into(),
+        (_, Language::Th) => format!("Deck ต่ออยู่ {count} เครื่อง"),
+        (_, Language::En) => format!("Deck, connected: {count}"),
+    }));
 }
 
 fn show_window(app: &AppHandle) {
@@ -379,11 +529,33 @@ fn show_window(app: &AppHandle) {
         }
         let _ = WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
             .title("Deck")
-            .inner_size(980.0, 720.0)
+            .inner_size(1040.0, 760.0)
             .min_inner_size(760.0, 520.0)
             .center()
+            // Without this, Windows takes the tiles that are dragged inside the page.
+            .disable_drag_drop_handler()
             .build();
     });
+}
+
+/// Takes back the links to this PC. A phone that goes on asking for a port nobody listens on would keep adb
+/// busy for everyone: Windows takes two seconds to refuse each time.
+async fn leave_devices(app: &AppHandle) {
+    let (deck, links) = (app.state::<Arc<Deck>>(), app.state::<Links>());
+    let Some(adb) = &links.adb else { return };
+    let port = deck.settings().port;
+    let linked = std::mem::take(&mut *lock(&links.usb)).into_iter();
+    let all = linked.filter(|device| device.linked).map(|device| {
+        let adb = adb.clone();
+        tauri::async_runtime::spawn(async move { adb.unlink(&device.serial, port).await })
+    });
+    let all: Vec<_> = all.collect();
+    let _ = tokio::time::timeout(Duration::from_secs(2), async {
+        for one in all {
+            let _ = one.await;
+        }
+    })
+    .await;
 }
 
 fn quit(app: &AppHandle) {
@@ -422,10 +594,11 @@ fn tray(app: &AppHandle, language: Language) -> tauri::Result<()> {
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,
                 button_state: MouseButtonState::Up,
+                rect,
                 ..
             } = event
             {
-                show_window(tray.app_handle());
+                card::toggle(tray.app_handle(), rect);
             }
         })
         .build(app)?;
@@ -455,11 +628,17 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(SelfUpdate::default())
         .invoke_handler(tauri::generate_handler![
+            card::card_fit,
+            card::card_close,
             overview,
-            save_button,
-            move_button,
-            remove_button,
-            try_button,
+            save_tile,
+            move_tile,
+            remove_tile,
+            add_page,
+            move_page,
+            remove_page,
+            set_swipe,
+            try_action,
             choose_file,
             noah_programs,
             set_usb,
@@ -487,13 +666,16 @@ fn main() {
             let links = Links {
                 adb: Adb::find(),
                 usb: Mutex::default(),
+                apps: Mutex::default(),
                 usb_port_taken: Arc::default(),
                 wifi_port_taken: Arc::default(),
                 wifi: Mutex::default(),
+                said: Mutex::default(),
             };
             let (settings, taken) = (deck.settings(), links.usb_port_taken.clone());
             tauri::async_runtime::spawn(serve(deck.clone(), Way::Usb, settings.port, taken));
             serve_wifi(&deck, &links);
+            tauri::async_runtime::spawn(live::run(deck.clone()));
             app.manage(deck);
             app.manage(links);
             tray(app, settings.language)?;
@@ -502,10 +684,11 @@ fn main() {
                 let (deck, links) = (handle.state::<Arc<Deck>>(), handle.state::<Links>());
                 if let Some(adb) = &links.adb {
                     adb.start().await;
-                    loop {
-                        look_at_usb(&deck, &links).await;
-                        tokio::time::sleep(LOOK_EVERY).await;
-                    }
+                }
+                loop {
+                    look_at_usb(&deck, &links).await;
+                    show_in_tray(&handle);
+                    tokio::time::sleep(LOOK_EVERY).await;
                 }
             });
             let hidden = std::env::args().any(|arg| arg == HIDDEN_ARG);
@@ -516,6 +699,9 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if card::on_window_event(window, event) {
+                return;
+            }
             if let WindowEvent::Destroyed = event {
                 let app = window.app_handle();
                 let deck = app.state::<Arc<Deck>>();
@@ -530,13 +716,12 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect("NOAH Deck could not start");
-    app.run(|_, event| {
+    app.run(|app, event| match event {
         // The last window closing is not the end: the phones work until "Quit".
-        if let RunEvent::ExitRequested {
+        RunEvent::ExitRequested {
             code: None, api, ..
-        } = event
-        {
-            api.prevent_exit();
-        }
+        } => api.prevent_exit(),
+        RunEvent::Exit => tauri::async_runtime::block_on(leave_devices(app)),
+        _ => {}
     });
 }

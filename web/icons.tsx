@@ -16,8 +16,10 @@ export const ICONS: Record<string, LucideIcon | typeof Discord> = {
   light: Lightbulb, home: House, star: Star, rocket: Rocket,
 };
 
+export const isIcon = (name: string) => Object.prototype.hasOwnProperty.call(ICONS, name);
+
 export function Picture({ name, size = 28 }: { name: string; size?: number }) {
-  const Icon = Object.hasOwn(ICONS, name) ? ICONS[name] : undefined;
+  const Icon = isIcon(name) ? ICONS[name] : undefined;
   if (Icon) return <Icon size={size} aria-hidden="true" />;
   return <span aria-hidden="true" style={{ fontSize: size * 0.86, lineHeight: 1.15 }}>{name}</span>;
 }

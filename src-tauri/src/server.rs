@@ -3,17 +3,21 @@
 
 use crate::deck::Deck;
 use crate::hands::{Done, Failure};
-use crate::settings::Action;
-use axum::extract::{DefaultBodyLimit, Request, State};
+use crate::settings::{Action, Show};
+use axum::extract::{DefaultBodyLimit, Path, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
+use axum::response::sse::{Event, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::convert::Infallible;
 use std::net::SocketAddrV4;
 use std::sync::Arc;
+use std::time::Duration;
 
 const COOKIE: &str = "deck";
 /// 400 days, the longest that browsers keep one.
@@ -122,25 +126,64 @@ async fn file(State(door): State<Door>, uri: Uri) -> Response {
     (headers, bytes).into_response()
 }
 
-/// What a phone may see: how the buttons look, never what they do.
-async fn buttons(State(door): State<Door>) -> Json<Value> {
+/// What a phone may see: how the tiles look, never what they do.
+async fn layout(State(door): State<Door>) -> Json<Value> {
     let revision = door.deck.revision();
     let settings = door.deck.settings();
-    let buttons: Vec<_> = (settings.buttons.iter())
-        .map(|b| json!({ "id": b.id, "label": b.label, "icon": b.icon }))
-        .collect();
-    Json(json!({ "revision": revision, "language": settings.language, "buttons": buttons }))
+    let mut pages = json!(settings.pages);
+    let tiles = (pages.as_array_mut().into_iter().flatten())
+        .filter_map(|page| page["tiles"].as_array_mut())
+        .flatten();
+    for tile in tiles.filter_map(Value::as_object_mut) {
+        tile.remove("action");
+    }
+    Json(json!({
+        "revision": revision, "language": settings.language, "swipe": settings.swipe, "pages": pages,
+    }))
 }
 
-async fn state(State(door): State<Door>) -> Json<Value> {
-    let deck = door.deck.clone();
-    let sound = blocking(&door.deck, |deck| deck.hands.sound()).await;
-    tokio::spawn(async move { deck.noah.refresh_usage().await });
-    Json(json!({
-        "revision": door.deck.revision(),
-        "sound": sound.unwrap_or_default(),
-        "usage": door.deck.noah.usage(),
-    }))
+/// How often a phone hears that this PC is still there, and is asked for its pass again.
+const BEAT: Duration = Duration::from_secs(2);
+
+/// Tells a phone what changes, for as long as it listens and may.
+async fn live(State(door): State<Door>, headers: HeaderMap) -> Response {
+    let pass = pass(&headers).unwrap_or_default().to_string();
+    let follow = door.deck.live.follow();
+    let start = (door, follow, pass, HashMap::<&str, Value>::new(), true);
+    let events =
+        futures_util::stream::unfold(start, |(door, mut now, pass, mut sent, first)| async move {
+            // The first look may be an old one; what is new follows at once.
+            let changed = first || tokio::time::timeout(BEAT, now.changed()).await.is_ok();
+            let may = door.way == Way::Usb || (door.deck.settings().wifi && door.deck.knows(&pass));
+            if !may {
+                return None;
+            }
+            let mut parts = serde_json::Map::new();
+            if changed {
+                for (name, value) in now.borrow_and_update().parts() {
+                    if sent.get(name) != Some(&value) {
+                        sent.insert(name, value.clone());
+                        parts.insert(name.into(), value);
+                    }
+                }
+            }
+            let event = Event::default().data(Value::Object(parts).to_string());
+            Some((Ok::<_, Infallible>(event), (door, now, pass, sent, false)))
+        });
+    Sse::new(events).into_response()
+}
+
+/// The cover of what plays.
+async fn art(State(door): State<Door>, Path(name): Path<String>) -> Response {
+    let Some((bytes, kind)) = door.deck.live.player.cover(&name) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let keep = "private, max-age=3600".to_string();
+    (
+        [(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, keep)],
+        bytes,
+    )
+        .into_response()
 }
 
 async fn blocking<T: Send + 'static>(
@@ -151,7 +194,9 @@ async fn blocking<T: Send + 'static>(
     tokio::task::spawn_blocking(move || work(&deck)).await.ok()
 }
 
-fn answer(done: Option<Done>) -> Response {
+/// Answers a press, and has the phones told what it changed.
+fn done(door: &Door, done: Option<Done>) -> Response {
+    door.deck.live.wake();
     match done.unwrap_or(Err(Failure::Refused)) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(failure) => {
@@ -168,10 +213,12 @@ struct Press {
 
 async fn press(State(door): State<Door>, Json(Press { id }): Json<Press>) -> Response {
     let settings = door.deck.settings();
-    let Some(button) = settings.buttons.into_iter().find(|button| button.id == id) else {
+    let mut tiles = settings.pages.into_iter().flat_map(|page| page.tiles);
+    let Some(Show::Button { action, .. }) = tiles.find(|tile| tile.id == id).map(|tile| tile.show)
+    else {
         return refuse(StatusCode::NOT_FOUND, "gone");
     };
-    answer(perform(&door.deck, button.action).await)
+    done(&door, perform(&door.deck, action).await)
 }
 
 /// Does what a button is for.
@@ -183,11 +230,17 @@ pub async fn perform(deck: &Arc<Deck>, action: Action) -> Option<Done> {
 }
 
 async fn mic(State(door): State<Door>) -> Response {
-    answer(blocking(&door.deck, |deck| deck.hands.toggle_mic()).await)
+    done(
+        &door,
+        blocking(&door.deck, |deck| deck.hands.toggle_mic()).await,
+    )
 }
 
 async fn speakers(State(door): State<Door>) -> Response {
-    answer(blocking(&door.deck, |deck| deck.hands.toggle_speakers()).await)
+    done(
+        &door,
+        blocking(&door.deck, |deck| deck.hands.toggle_speakers()).await,
+    )
 }
 
 #[derive(Deserialize)]
@@ -196,7 +249,35 @@ struct Volume {
 }
 
 async fn volume(State(door): State<Door>, Json(Volume { percent }): Json<Volume>) -> Response {
-    answer(blocking(&door.deck, move |deck| deck.hands.set_volume(percent)).await)
+    done(
+        &door,
+        blocking(&door.deck, move |deck| deck.hands.set_volume(percent)).await,
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Track {
+    Previous,
+    Play,
+    Next,
+}
+
+#[derive(Deserialize)]
+struct Media {
+    track: Track,
+}
+
+async fn media(State(door): State<Door>, Json(Media { track }): Json<Media>) -> Response {
+    let keys = match track {
+        Track::Previous => "MediaTrackPrevious",
+        Track::Play => "MediaPlayPause",
+        Track::Next => "MediaTrackNext",
+    };
+    done(
+        &door,
+        perform(&door.deck, Action::Keys { keys: keys.into() }).await,
+    )
 }
 
 #[derive(Deserialize)]
@@ -225,12 +306,14 @@ async fn pair(State(door): State<Door>, Json(Pair { code, name }): Json<Pair>) -
 
 pub fn router(deck: Arc<Deck>, way: Way, port: u16) -> Router {
     let mut router = Router::new()
-        .route("/api/buttons", get(buttons))
-        .route("/api/state", get(state))
+        .route("/api/layout", get(layout))
+        .route("/api/live", get(live))
+        .route("/api/art/{name}", get(art))
         .route("/api/press", post(press))
         .route("/api/mic", post(mic))
         .route("/api/speakers", post(speakers))
-        .route("/api/volume", post(volume));
+        .route("/api/volume", post(volume))
+        .route("/api/media", post(media));
     if way == Way::Wifi {
         router = router.route("/api/pair", post(pair));
     }
@@ -362,15 +445,56 @@ mod tests {
     #[tokio::test]
     async fn a_phone_sees_looks_but_no_commands() {
         let test = Test::new(Way::Usb).await;
-        let seen = test.ask(Method::GET, "/api/buttons").send().await.unwrap();
+        let seen = test.ask(Method::GET, "/api/layout").send().await.unwrap();
         let text = seen.text().await.unwrap();
         assert!(text.contains("Discord") && !text.contains("Update.exe"));
-        let state = test.ask(Method::GET, "/api/state").send().await.unwrap();
-        let state: Value = state.json().await.unwrap();
-        assert_eq!(state["sound"]["volume"], 40);
-        let before = state["revision"].as_u64().unwrap();
-        (test.deck.change(|settings| settings.buttons.remove(0))).unwrap();
-        assert_eq!(test.deck.revision(), before + 1);
+        assert!(text.contains(r#""kind":"mic""#) && text.contains(r#""swipe":"left""#));
+    }
+
+    /// Reads events until one holds `part`.
+    async fn hear(answer: &mut reqwest::Response, part: &str) -> Value {
+        let wait = Duration::from_secs(5);
+        while let Ok(Ok(Some(chunk))) = tokio::time::timeout(wait, answer.chunk()).await {
+            for line in String::from_utf8_lossy(&chunk).lines() {
+                let data = line.strip_prefix("data: ").unwrap_or("{}");
+                let event: Value = serde_json::from_str(data).unwrap();
+                if !event[part].is_null() {
+                    return event[part].clone();
+                }
+            }
+        }
+        Value::Null
+    }
+
+    #[tokio::test]
+    async fn a_phone_that_listens_hears_what_changes_at_once() {
+        let test = Test::new(Way::Usb).await;
+        tokio::spawn(crate::live::run(test.deck.clone()));
+        let mut answer = test.ask(Method::GET, "/api/live").send().await.unwrap();
+        assert_eq!(hear(&mut answer, "sound").await["volume"], 40);
+        let before = test.deck.revision();
+        (test.deck.change(|settings| settings.pages.pop())).unwrap();
+        assert_eq!(hear(&mut answer, "revision").await, json!(before + 1));
+    }
+
+    #[tokio::test]
+    async fn a_device_that_is_unpaired_hears_no_more() {
+        let test = Test::new(Way::Wifi).await;
+        test.deck.change(|settings| settings.wifi = true).unwrap();
+        assert_eq!(status(test.ask(Method::GET, "/api/live")).await, 401);
+        let code = test.deck.new_code().unwrap();
+        let pass = test.deck.pair(&code, "Tablet").unwrap().unwrap();
+        let listen = test.ask(Method::GET, "/api/live");
+        let mut answer = (listen
+            .header("cookie", format!("{COOKIE}={pass}"))
+            .send()
+            .await)
+            .unwrap();
+        assert!(answer.chunk().await.unwrap().is_some());
+        (test.deck.change(|settings| settings.paired.clear())).unwrap();
+        let wait = Duration::from_secs(5);
+        let end = async { while let Ok(Some(_)) = answer.chunk().await {} };
+        assert!(tokio::time::timeout(wait, end).await.is_ok());
     }
 
     #[tokio::test]
@@ -399,7 +523,7 @@ mod tests {
         assert_eq!(status(test.ask(Method::GET, "/")).await, 403);
         test.deck.change(|settings| settings.wifi = true).unwrap();
         assert_eq!(status(test.ask(Method::GET, "/")).await, 200);
-        assert_eq!(status(test.ask(Method::GET, "/api/state")).await, 401);
+        assert_eq!(status(test.ask(Method::GET, "/api/layout")).await, 401);
         assert_eq!(status(test.post("/api/mic", json!({}))).await, 401);
         let pair = |code: &str| test.post("/api/pair", json!({ "code": code, "name": "Tablet" }));
         assert_eq!(status(pair("")).await, 403);
@@ -414,7 +538,7 @@ mod tests {
         assert_eq!(status(pair(&code)).await, 403);
 
         let as_paired = || {
-            test.ask(Method::GET, "/api/state")
+            test.ask(Method::GET, "/api/layout")
                 .header("cookie", format!("a=b; {cookie}"))
         };
         assert_eq!(status(as_paired()).await, 200);

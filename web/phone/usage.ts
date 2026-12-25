@@ -1,10 +1,5 @@
 import type { Language } from "../words";
-import type { Limit, Plan } from "./api";
-
-/** The fullest limit of each plan, which is the one that stops work first. */
-export const fullest = (plans: readonly Plan[] | null) =>
-  (plans ?? []).filter((plan) => plan.limits.length > 0)
-    .map((plan) => ({ id: plan.id, name: plan.name.split(" ")[0] ?? plan.name, percent: Math.max(...plan.limits.map((limit) => limit.usedPercent)) }));
+import type { Limit } from "./api";
 
 const WORDS = {
   th: { quota: "โควตา", hours: "ชั่วโมง", days: "วัน", resets: "รีเซ็ต" },

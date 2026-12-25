@@ -2237,9 +2237,10 @@ dependencies = [
 
 [[package]]
 name = "noah-deck"
-version = "1.0.1"
+version = "2.0.0"
 dependencies = [
  "axum",
+ "futures-util",
  "getrandom 0.3.4",
  "noah-kit",
  "qrcode",
@@ -2259,14 +2260,15 @@ dependencies = [
 
 [[package]]
 name = "noah-kit"
-version = "0.1.0"
-source = "git+https://github.com/thanakorn-official/NOAH?rev=d8561689e10967063b7b2a40a3ced55fadd0a815#d8561689e10967063b7b2a40a3ced55fadd0a815"
+version = "0.5.1"
+source = "git+https://github.com/thanakorn-official/NOAH?rev=0f660dd3f3ffad192dfc7e9d4e06e8dc8a098752#0f660dd3f3ffad192dfc7e9d4e06e8dc8a098752"
 dependencies = [
  "serde",
  "serde_json",
  "tauri",
  "tauri-plugin-updater",
  "tokio",
+ "windows",
  "winreg 0.55.0",
 ]
 
@@ -2857,7 +2859,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

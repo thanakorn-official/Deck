@@ -7,5 +7,6 @@ export default defineConfig({
   plugins: [react()],
   clearScreen: false,
   server: { port: 1433, strictPort: true },
-  build: { target: "es2022", outDir: "../dist", emptyOutDir: true, rollupOptions: { input: ["web/index.html", "web/deck.html"] } },
+  // Old tablets make good panels: Safari 14 is on every iPad since 2014.
+  build: { target: ["safari14", "chrome87"], outDir: "../dist", emptyOutDir: true, rollupOptions: { input: ["web/index.html", "web/deck.html"] } },
 });

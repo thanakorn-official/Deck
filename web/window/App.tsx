@@ -1,14 +1,17 @@
-/** The window on the PC: the panel as the phones show it, and beside it the devices or the chosen button. */
-import { Button, Hint, Panel, Problem as Wrong, Switch } from "@noah/ui";
-import { Plus } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+/** The window on the PC: the panel as the phones show it, and beside it the devices or the chosen tile. */
+import { Ask, Button, Choice, Hint, IconButton, Moai, Panel, Problem as Wrong, Switch } from "@noah/ui";
+import { ArrowLeft, ArrowRight, Plus, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useState, type DragEvent } from "react";
 import { Picture } from "../icons";
-import { api, onSelfUpdate, type DeckButton, type Options, type Overview, type Problem, type SelfUpdate } from "./api";
+import { api, onSelfUpdate, type Options, type Overview, type Page, type Problem, type SelfUpdate, type Tile } from "./api";
 import { Devices } from "./Devices";
 import { Editor } from "./Editor";
 import { problems, words, type T } from "./i18n";
+import { fresh, PICTURE } from "./kinds";
 
 const LOOK_EVERY = 2000;
+const SWIPES = ["left", "right", "up", "down"] as const;
+type Run = (work: Promise<unknown>) => Promise<boolean>;
 
 function selfText(self: SelfUpdate, t: T): string {
   if (self.step === "failed") return t(`self.${self.reason}`);
@@ -17,7 +20,7 @@ function selfText(self: SelfUpdate, t: T): string {
   return t(`self.${self.step}`);
 }
 
-function Settings({ overview, self, t, run }: { overview: Overview; self: SelfUpdate; t: T; run: (work: Promise<unknown>) => Promise<boolean> }) {
+function Settings({ overview, self, t, run }: { overview: Overview; self: SelfUpdate; t: T; run: Run }) {
   const change = (part: Partial<Options>) => void run(api.saveOptions({ ...overview, ...part }));
   const { language } = overview;
   return (
@@ -37,11 +40,75 @@ function Settings({ overview, self, t, run }: { overview: Overview; self: SelfUp
   );
 }
 
+function Board({ overview, page, chosen, t, run, choose, show }: {
+  overview: Overview; page: Page; chosen: string | undefined; t: T; run: Run; choose: (tile: Tile) => void; show: (page: string) => void;
+}) {
+  const { pages } = overview;
+  const at = pages.indexOf(page);
+  const [held, setHeld] = useState<string | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const [sure, setSure] = useState(false);
+  useEffect(() => setSure(false), [page.id]);
+  const drop = (to: string, index: number) => {
+    if (held) void run(api.moveTile(held, to, index));
+    setHeld(null);
+    setOver(null);
+  };
+  const target = (id: string, to: string, index: number) => ({
+    onDragOver: (event: DragEvent) => { if (held && held !== id) { event.preventDefault(); setOver(id); } },
+    onDragLeave: () => setOver((before) => (before === id ? null : before)),
+    onDrop: (event: DragEvent) => { event.preventDefault(); drop(to, index); },
+    "data-over": over === id ? "" : undefined,
+  });
+  const remove = () => {
+    if (page.tiles.length > 0 && !sure) { setSure(true); return; }
+    void run(api.removePage(page.id));
+  };
+  return (
+    <main>
+      <header className="row"><Moai of="deck" size={56} /><div><h1>Deck</h1><Hint>{t("boardHint")}</Hint></div></header>
+      <nav className="pages" aria-label={t("pages")}>
+        {pages.map((one, index) => (
+          <button key={one.id} type="button" aria-current={one === page ? "page" : undefined} onClick={() => show(one.id)} {...target(one.id, one.id, Number.MAX_SAFE_INTEGER)}>{t("page", { number: index + 1 })}</button>
+        ))}
+        <IconButton name={t("addPage")} icon={Plus} onClick={() => { const id = crypto.randomUUID(); void run(api.addPage(id)).then((ok) => { if (ok) show(id); }); }} />
+        <span className="row">
+          <IconButton name={t("pageEarlier")} icon={ArrowLeft} disabled={at === 0} onClick={() => void run(api.movePage(page.id, at - 1))} />
+          <IconButton name={t("pageLater")} icon={ArrowRight} disabled={at === pages.length - 1} onClick={() => void run(api.movePage(page.id, at + 1))} />
+          <IconButton name={t("removePage")} icon={Trash2} disabled={pages.length === 1} onClick={remove} />
+        </span>
+      </nav>
+      {sure && (
+        <Ask text={t("removePageSure", { count: page.tiles.length })} danger>
+          <Button onClick={() => setSure(false)}>{t("cancel")}</Button>
+          <Button kind="danger" onClick={remove}>{t("removePage")}</Button>
+        </Ask>
+      )}
+      <ul className="tiles">
+        {page.tiles.map((tile, index) => {
+          const Icon = PICTURE[tile.kind];
+          return (
+            <li key={tile.id} style={{ gridColumn: `span ${tile.w}`, gridRow: `span ${tile.h}` }} data-held={held === tile.id ? "" : undefined} {...target(tile.id, page.id, index)}>
+              <button type="button" data-kind={tile.kind} aria-pressed={tile.id === chosen} onClick={() => choose(tile)} draggable
+                onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", tile.id); setHeld(tile.id); }} onDragEnd={() => { setHeld(null); setOver(null); }}>
+                {tile.kind === "button" ? <Picture name={tile.icon} /> : <Icon size={28} strokeWidth={1.7} aria-hidden="true" />}
+                <span>{tile.kind === "button" ? tile.label : t(`kind.${tile.kind}`)}</span>
+              </button>
+            </li>
+          );
+        })}
+        <li><button type="button" className="add" aria-pressed={chosen !== undefined && page.tiles.every((tile) => tile.id !== chosen)} onClick={() => choose(fresh("button", crypto.randomUUID()))}><Plus size={26} aria-hidden="true" /><span>{t("add")}</span></button></li>
+      </ul>
+    </main>
+  );
+}
+
 export function App() {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [self, setSelf] = useState<SelfUpdate>({ step: "idle" });
   const [problem, setProblem] = useState<Problem | null>(null);
-  const [editing, setEditing] = useState<DeckButton | null>(null);
+  const [shown, setShown] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Tile | null>(null);
   const load = useCallback(() => api.overview().then(setOverview), []);
   const run = useCallback((work: Promise<unknown>) => work.then(
     () => { setProblem(null); return true; },
@@ -59,31 +126,26 @@ export function App() {
   const language = overview?.language;
   useEffect(() => { if (language) document.documentElement.lang = language; }, [language]);
 
-  if (!overview) return null;
+  const page = overview?.pages.find((one) => one.id === shown) ?? overview?.pages[0];
+  if (!overview || !page) return null;
   const t = words(overview.language);
-  const { buttons } = overview;
-  const at = buttons.findIndex((button) => button.id === editing?.id);
-  const create = () => setEditing({ id: crypto.randomUUID(), label: "", icon: "star", action: { type: "keys", keys: "" } });
+  const close = () => { setProblem(null); setEditing(null); };
 
   return (
     <div className="app">
-      <main>
-        <h1>{t("buttons")}</h1>
-        <Hint>{t("buttonsHint")}</Hint>
-        <ul className="buttons">
-          {buttons.map((button) => (
-            <li key={button.id}>
-              <button type="button" aria-pressed={button.id === editing?.id} onClick={() => setEditing(button)}><Picture name={button.icon} /><span>{button.label}</span></button>
-            </li>
-          ))}
-          <li><button type="button" className="add" aria-pressed={editing !== null && at < 0} onClick={create}><Plus size={26} aria-hidden="true" /><span>{t("add")}</span></button></li>
-        </ul>
-      </main>
+      <Board overview={overview} page={page} chosen={editing?.id} t={t} run={run} choose={setEditing} show={(id) => { setShown(id); close(); }} />
       <Panel edge="side">
         {problem && <Wrong>{problems[overview.language][problem]}</Wrong>}
         {editing
-          ? <Editor key={editing.id} button={editing} at={at < 0 ? null : at} last={buttons.length - 1} language={overview.language} t={t} run={run} close={() => { setProblem(null); setEditing(null); }} />
-          : <><Devices overview={overview} t={t} run={run} /><Settings overview={overview} self={self} t={t} run={run} /></>}
+          ? <Editor key={editing.id} tile={editing} page={page} pages={overview.pages} language={overview.language} t={t} run={run} close={close} />
+          : <>
+            <Devices overview={overview} t={t} run={run} />
+            <section>
+              <h2>{t("panel")}</h2>
+              <Choice label={t("swipe")} value={overview.swipe} options={SWIPES.map((way) => [way, t(`swipe.${way}`)] as const)} onPick={(way) => void run(api.setSwipe(way))} />
+            </section>
+            <Settings overview={overview} self={self} t={t} run={run} />
+          </>}
       </Panel>
     </div>
   );

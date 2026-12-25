@@ -7,16 +7,29 @@ h1 { font-size: 21px; font-weight: 700; }
 h2 { font-size: 19px; font-weight: 700; line-height: 1.3; }
 h3 { font-size: 15px; font-weight: 600; }
 
+main > header.row { justify-content: flex-start; gap: 12px; margin-bottom: 12px; }
+.pages { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pages > button:not(.ui-button) { min-height: 36px; padding: 4px 14px; border: 0; border-radius: var(--round); background: none; color: var(--ink-2); font-weight: 500; cursor: pointer; }
+.pages > button:not(.ui-button):hover { background: var(--hover); }
+.pages > button[aria-current] { background: var(--ink); color: var(--panel); }
+.pages > button:not(.ui-button)[data-over] { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pages > span { margin-left: auto; }
+main > .ui-ask { margin-top: 12px; }
+
 /* Three in a row, as on a phone held upright. */
-.buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
-.buttons button {
-  width: 100%; height: 104px; padding: 6px; border: 1px solid var(--line); border-radius: 18px; background: var(--field); font-weight: 500; cursor: pointer;
+.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 92px; grid-auto-flow: dense; gap: 12px; margin-top: 14px; }
+.tiles li { border-radius: 18px; }
+.tiles li[data-over] { outline: 2px solid var(--accent); outline-offset: 3px; }
+.tiles li[data-held] { opacity: 0.4; }
+.tiles button {
+  width: 100%; height: 100%; padding: 6px; border: 1px solid var(--line); border-radius: 18px; background: var(--field); font-weight: 500; cursor: pointer;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px;
 }
-.buttons button:hover { background: var(--hover); }
-.buttons button[aria-pressed="true"] { border: 2px solid var(--accent); }
-.buttons button > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
-.buttons .add { background: none; border-style: dashed; border-color: var(--stone-dark); color: var(--ink-2); }
+.tiles button:hover { background: var(--hover); }
+.tiles button[data-kind="mic"] { background: var(--live); border-color: transparent; color: #fff; }
+.tiles button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.tiles button > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.tiles .add { background: none; border-style: dashed; border-color: var(--stone-dark); color: var(--ink-2); }
 
 .ui-panel section { display: grid; gap: 12px; }
 .ui-panel section + section { border-top: 1px solid var(--line); padding-top: 16px; }
@@ -29,6 +42,17 @@ h3 { font-size: 15px; font-weight: 600; }
 .devices small { display: block; font-size: 13.5px; color: var(--ink-2); }
 figure { display: grid; justify-items: start; gap: 10px; }
 .version { flex: 1; font-size: 13.5px; color: var(--ink-2); }
+
+.kinds, .sizes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.kinds legend, .sizes legend { font-size: 14px; font-weight: 500; margin-bottom: 4px; }
+.kinds button, .sizes button { border: 1px solid var(--line); border-radius: var(--round); background: var(--field); cursor: pointer; }
+.kinds button { min-height: 66px; padding: 6px 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 13.5px; line-height: 1.25; }
+.kinds button:hover, .sizes button:hover { background: var(--hover); }
+.kinds button[aria-pressed="true"], .sizes button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--panel); }
+.sizes { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.sizes button { height: 62px; padding: 0; display: grid; place-items: center; }
+.sizes i { border-radius: 4px; background: var(--stone-dark); }
+.sizes button[aria-pressed="true"] i { background: var(--panel); }
 
 .icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 4px; }
 .icons legend { font-size: 14px; font-weight: 500; margin-bottom: 4px; }

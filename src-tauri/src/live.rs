@@ -1,0 +1,125 @@
+//! What the phones show of this PC, sent to them the moment it changes. While no phone looks nothing is
+//! read, and only what is on some page is read at all.
+
+use crate::deck::Deck;
+use crate::media::Player;
+use crate::pc::Meter;
+use crate::settings::Show;
+use serde_json::{Value, json};
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::{Notify, watch};
+
+/// A muted microphone has to show at once; the rest may take a second.
+const TICK: Duration = Duration::from_millis(250);
+const SLOWLY: u32 = 4;
+
+/// The parts by name. A phone gets those that differ from what it got before.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Now {
+    pub revision: u64,
+    pub sound: Value,
+    pub pc: Value,
+    pub media: Value,
+    pub usage: Value,
+}
+
+impl Now {
+    pub fn parts(&self) -> [(&'static str, Value); 5] {
+        [
+            ("revision", json!(self.revision)),
+            ("sound", self.sound.clone()),
+            ("pc", self.pc.clone()),
+            ("media", self.media.clone()),
+            ("usage", self.usage.clone()),
+        ]
+    }
+}
+
+pub struct Live {
+    now: watch::Sender<Now>,
+    /// Something was pressed or changed, or a phone came: look now.
+    wake: Notify,
+    pub player: Player,
+}
+
+impl Default for Live {
+    fn default() -> Self {
+        Self {
+            now: watch::Sender::default(),
+            wake: Notify::new(),
+            player: Player::default(),
+        }
+    }
+}
+
+impl Live {
+    pub fn follow(&self) -> watch::Receiver<Now> {
+        let receiver = self.now.subscribe();
+        self.wake.notify_one();
+        receiver
+    }
+
+    pub fn wake(&self) {
+        self.wake.notify_one();
+    }
+}
+
+/// Reads this PC for as long as the program runs.
+pub async fn run(deck: Arc<Deck>) {
+    let mut meter = Meter::default();
+    let mut count = 0;
+    loop {
+        if deck.live.now.receiver_count() == 0 {
+            deck.live.wake.notified().await;
+            count = 0;
+            continue;
+        }
+        let slowly = count % SLOWLY == 0;
+        count += 1;
+        let looking = deck.clone();
+        let looked = tokio::task::spawn_blocking(move || {
+            let now = look(&looking, &mut meter, slowly);
+            (now, meter)
+        });
+        let Ok((now, kept)) = looked.await else {
+            meter = Meter::default();
+            continue;
+        };
+        meter = kept;
+        deck.live.now.send_if_modified(|before| {
+            let changed = *before != now;
+            *before = now;
+            changed
+        });
+        if slowly && shows(&deck, |show| matches!(show, Show::Usage)) {
+            let deck = deck.clone();
+            tokio::spawn(async move { deck.noah.refresh_usage().await });
+        }
+        let _ = tokio::time::timeout(TICK, deck.live.wake.notified()).await;
+    }
+}
+
+fn shows(deck: &Deck, what: impl Fn(&Show) -> bool) -> bool {
+    let settings = deck.settings();
+    let mut tiles = settings.pages.iter().flat_map(|page| &page.tiles);
+    tiles.any(|tile| what(&tile.show))
+}
+
+fn look(deck: &Deck, meter: &mut Meter, slowly: bool) -> Now {
+    let mut now = deck.live.now.borrow().clone();
+    now.revision = deck.revision();
+    if shows(deck, |show| matches!(show, Show::Mic | Show::Volume)) {
+        now.sound = json!(deck.hands.sound());
+    }
+    if slowly {
+        if shows(deck, |show| matches!(show, Show::System | Show::Battery)) {
+            now.pc = json!(meter.read());
+        }
+        if shows(deck, |show| matches!(show, Show::Media)) {
+            now.media = json!(deck.live.player.read());
+        }
+        now.usage = deck.noah.usage();
+    }
+    now
+}

@@ -1,159 +1,26 @@
-/** The panel on a phone or tablet: the microphone, the sound, and the buttons chosen on the PC. */
-import { Button, IconButton, Logo, Meters } from "@noah/ui";
-import { Coffee, Maximize, Mic, MicOff, Minus, Plus, SunMoon, Volume2, VolumeX } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type PointerEvent, type RefObject } from "react";
-import { Picture } from "../icons";
-import { failures, isFailure, translator, type Language } from "../words";
-import { api, deviceName, Refusal, type Layout, type Plan, type State } from "./api";
-import { fullest, limitName, resetText } from "./usage";
+/** The panel on a phone or tablet: the pages made on the PC, one swipe apart. */
+import { IconButton, Moai } from "@noah/ui";
+import { Coffee, Maximize, SunMoon } from "lucide-react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { arrange, type Swipe } from "../tile";
+import { failures, isFailure } from "../words";
+import { api, deviceName, Refusal, type Layout, type Page, type State } from "./api";
+import { kept } from "./kept";
+import { connect } from "./live";
+import { Place, type Doing } from "./Tiles";
+import { words, type T } from "./words";
 
-const texts = {
-  th: {
-    live: "ไมค์เปิดอยู่", muted: "ปิดไมค์แล้ว", mic: "ไมค์", none: "คอมไม่มีไมค์", toMute: "แตะเพื่อปิด", toLive: "แตะเพื่อเปิด",
-    volume: "เสียง", up: "เพิ่มเสียง", down: "ลดเสียง", silence: "ปิดเสียง", sound: "เปิดเสียง", silent: "ปิดเสียงอยู่",
-    usage: "การใช้ AI", close: "ปิด", theme: "สลับธีมสว่างและมืด", awake: "เปิดหน้าจอค้างไว้", full: "เต็มจอ",
-    awakeOn: "หน้าจอจะเปิดค้างไว้", awakeOff: "หน้าจอจะดับเองตามปกติ",
-    offline: "ต่อกับคอมไม่ได้", offlineHint: "เช็กสาย USB หรือ Wi-Fi และเปิด Deck บนคอม แล้วหน้านี้จะต่อเอง",
-    unpaired: "เครื่องนี้ยังไม่ได้จับคู่", unpairedHint: "เปิด Deck บนคอม กด \"เพิ่มเครื่องผ่าน Wi-Fi\" แล้วสแกน QR ที่ขึ้นมา",
-    code: "QR นี้ใช้ไม่ได้แล้ว", codeHint: "แต่ละ QR ใช้ได้ครั้งเดียวภายใน 5 นาที สร้างใหม่บนคอมแล้วสแกนอีกครั้ง",
-    gone: "ปุ่มนี้ถูกลบไปแล้ว",
-  },
-  en: {
-    live: "Microphone on", muted: "Muted", mic: "Microphone", none: "The PC has no microphone", toMute: "Tap to mute", toLive: "Tap to unmute",
-    volume: "Sound", up: "Louder", down: "Quieter", silence: "Mute sound", sound: "Unmute sound", silent: "Muted",
-    usage: "AI usage", close: "Close", theme: "Switch between light and dark", awake: "Keep the screen on", full: "Full screen",
-    awakeOn: "The screen stays on", awakeOff: "The screen turns off as usual",
-    offline: "Cannot reach the PC", offlineHint: "Check the USB cable or Wi-Fi, and open Deck on the PC. This page reconnects by itself.",
-    unpaired: "This device is not paired", unpairedHint: "Open Deck on the PC, press \"Add a device over Wi-Fi\" and scan the QR code.",
-    code: "This QR code no longer works", codeHint: "Each code works once, within 5 minutes. Make a new one on the PC and scan again.",
-    gone: "This button was removed",
-  },
-};
-type T = ReturnType<typeof translator<keyof (typeof texts)["en"]>>;
 type Trouble = "offline" | "unpaired" | "code";
-const EVERY = 1000;
-const STEP = 2;
-
-const kept = {
-  get(key: string) { try { return localStorage.getItem(key); } catch { return null; } },
-  set(key: string, value: string) { try { localStorage.setItem(key, value); } catch { /* private mode: it is just not remembered */ } },
-};
-const buzz = (ms: number) => { navigator.vibrate?.(ms); };
-
-function MicKey({ muted, t, press }: { muted: boolean | null; t: T; press: () => void }) {
-  const state = muted === null ? "none" : muted ? "off" : "on";
-  const text = muted === null ? t("none") : t(muted ? "muted" : "live");
-  return (
-    <button type="button" className="mic" data-state={state} disabled={muted === null} aria-label={muted === null ? text : `${text} ${t(muted ? "toLive" : "toMute")}`}
-      // On touch, not on letting go: a word should not slip out meanwhile.
-      onPointerDown={(event) => { if (event.button === 0) { buzz(30); press(); } }}
-      onKeyDown={(event) => { if (!event.repeat && (event.key === "Enter" || event.key === " ")) press(); }}>
-      {state === "on" ? <Mic strokeWidth={1.6} aria-hidden="true" /> : <MicOff strokeWidth={1.6} aria-hidden="true" />}
-      <strong>{text}</strong>
-      {muted !== null && <span>{t(muted ? "toLive" : "toMute")}</span>}
-    </button>
-  );
-}
-
-/** Sends the newest wish only, one at a time, however fast the finger moves. */
-function useVolume(known: number | null, fail: (error: unknown) => void) {
-  const [wish, setWish] = useState<number | null>(null);
-  const next = useRef<number | null>(null);
-  const busy = useRef(false);
-  const forget = useRef<number | undefined>(undefined);
-  const set = useCallback((percent: number) => {
-    const wanted = Math.min(100, Math.max(0, Math.round(percent)));
-    setWish(wanted);
-    next.current = wanted;
-    clearTimeout(forget.current);
-    if (busy.current) return;
-    busy.current = true;
-    void (async () => {
-      try {
-        while (next.current !== null) {
-          const now = next.current;
-          next.current = null;
-          await api.volume(now);
-        }
-      } catch (error) { next.current = null; fail(error); }
-      busy.current = false;
-      // By then the PC's own answer has come.
-      forget.current = window.setTimeout(() => setWish(null), EVERY + 300);
-    })();
-  }, [fail]);
-  return [wish ?? known, set] as const;
-}
-
-function Step({ name, icon, change }: { name: string; icon: typeof Plus; change: () => void }) {
-  const timer = useRef<number | undefined>(undefined);
-  const latest = useRef(change);
-  latest.current = change;
-  const stop = () => clearTimeout(timer.current);
-  useEffect(() => stop, []);
-  const start = (event: PointerEvent) => {
-    if (event.button) return;
-    buzz(12);
-    latest.current();
-    const again = () => { latest.current(); timer.current = window.setTimeout(again, 90); };
-    timer.current = window.setTimeout(again, 400);
-  };
-  const Icon = icon;
-  return (
-    <button type="button" className="tile step" aria-label={name} onPointerDown={start} onPointerUp={stop} onPointerCancel={stop} onPointerLeave={stop}
-      onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") latest.current(); }}><Icon aria-hidden="true" /></button>
-  );
-}
-
-function Sound({ sound, t, run, fail }: { sound: State["sound"] | undefined; t: T; run: (work: Promise<unknown>) => void; fail: (error: unknown) => void }) {
-  const [volume, setVolume] = useVolume(sound?.volume ?? null, fail);
-  const track = useRef<HTMLDivElement>(null);
-  const silent = sound?.soundMuted ?? false;
-  const drag = (event: PointerEvent) => {
-    const bar = track.current?.getBoundingClientRect();
-    if (bar && event.currentTarget.hasPointerCapture(event.pointerId)) setVolume(((bar.bottom - event.clientY) / bar.height) * 100);
-  };
-  return (
-    <section className="sound" aria-label={t("volume")}>
-      <Step name={t("up")} icon={Plus} change={() => volume !== null && setVolume(volume + STEP)} />
-      <div className="level">
-        <button type="button" aria-label={t(silent ? "sound" : "silence")} disabled={volume === null} onClick={() => { buzz(15); run(api.speakers()); }}>
-          {silent ? <VolumeX aria-hidden="true" /> : <Volume2 aria-hidden="true" />}
-          <strong>{volume ?? "–"}</strong>
-          {silent && <small>{t("silent")}</small>}
-        </button>
-        <div className="slider" role="slider" tabIndex={0} aria-label={t("volume")} aria-orientation="vertical" aria-valuemin={0} aria-valuemax={100} aria-valuenow={volume ?? 0}
-          onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); drag(event); }} onPointerMove={drag}
-          onKeyDown={(event) => {
-            const by = { ArrowUp: STEP, ArrowRight: STEP, ArrowDown: -STEP, ArrowLeft: -STEP }[event.key];
-            if (by && volume !== null) { event.preventDefault(); setVolume(volume + by); }
-          }}>
-          <div ref={track} data-silent={silent ? "" : undefined}><span style={{ height: `${volume ?? 0}%` }} /></div>
-        </div>
-      </div>
-      <Step name={t("down")} icon={Minus} change={() => volume !== null && setVolume(volume - STEP)} />
-    </section>
-  );
-}
-
-function Limits({ dialog, plans, language, t }: { dialog: RefObject<HTMLDialogElement | null>; plans: readonly Plan[]; language: Language; t: T }) {
-  const close = () => dialog.current?.close();
-  return (
-    <dialog ref={dialog} aria-label={t("usage")} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
-      {plans.filter((plan) => plan.limits.length > 0).map((plan) => (
-        <section key={plan.id}>
-          <h2><Logo of={plan.id} name={plan.name} size={22} />{plan.name}</h2>
-          <Meters items={plan.limits.map((limit) => ({ name: limitName(limit, language), percent: limit.usedPercent, note: resetText(limit.resetsAt, Date.now(), language) }))} />
-        </section>
-      ))}
-      <Button onClick={close}>{t("close")}</Button>
-    </dialog>
-  );
-}
+/** What Deck's own app for Android offers: android/java/app/noah/deck/Main.java. */
+interface App { awake?(on: boolean): void; lost?(): void; ready?(): void }
+const app = (window as unknown as { DeckApp?: App }).DeckApp;
+const UNKNOWN: State = { revision: 0, sound: null, pc: null, media: null, usage: null };
 
 function useAwake() {
-  const can = "wakeLock" in navigator;
+  const can = app !== undefined || "wakeLock" in navigator;
   const [on, setOn] = useState(() => kept.get("awake") !== "no");
   useEffect(() => {
+    if (app) { app.awake?.(on); return; }
     if (!can || !on) return;
     let lock: WakeLockSentinel | null = null;
     let over = false;
@@ -180,41 +47,96 @@ function useTheme() {
   };
 }
 
+interface Room { width: number; height: number; gap: number }
+type Shared = Doing & { t: T; language: Layout["language"]; state: State; paged: boolean; room: Room };
+
+const Sheet = memo(function Sheet({ page, number, room, ...rest }: Shared & { page: Page; number: number }) {
+  const { columns, w, h } = useMemo(() => arrange(page.tiles, room.width, room.height, room.gap), [page.tiles, room]);
+  return (
+    <section className="page" aria-label={rest.t("page", { number })}>
+      {page.tiles.length === 0 ? <p className="empty">{rest.t("empty")}</p> : (
+        <div className="grid" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gridAutoRows: `${Math.floor(h)}px`, gap: room.gap }}>
+          {page.tiles.map((tile) => <Place key={tile.id} tile={tile} cell={{ w, h }} gap={room.gap} {...rest} />)}
+        </div>
+      )}
+    </section>
+  );
+});
+
+/** The browser itself scrolls from page to page, so a finger is followed without any script. */
+function Pager({ pages, swipe, at, onPage, ...rest }: Omit<Shared, "room" | "paged"> & { pages: Page[]; swipe: Swipe; at: number; onPage: (at: number) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState<Room | null>(null);
+  const upright = swipe === "up" || swipe === "down";
+  const seen = useRef(at);
+
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (!element) return;
+    const measure = () => {
+      const width = element.clientWidth;
+      const height = element.clientHeight;
+      const gap = width >= 700 && height >= 420 ? 14 : height < 340 ? 7 : 10;
+      setRoom((before) => (before?.width === width && before.height === height ? before : { width, height, gap }));
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(element);
+    return () => watch.disconnect();
+  }, []);
+
+  const go = useCallback((to: number, smooth: boolean) => {
+    const element = box.current;
+    if (!element) return;
+    // Pages that lie to the left or above are reached by negative numbers.
+    const along = to * (upright ? element.clientHeight : element.clientWidth) * (swipe === "right" || swipe === "down" ? -1 : 1);
+    element.scrollTo({ [upright ? "top" : "left"]: along, behavior: smooth ? "smooth" : "auto" });
+  }, [swipe, upright]);
+  // Turning the phone, or another direction, must not turn the page.
+  useLayoutEffect(() => { if (room) go(seen.current, false); }, [room, go]);
+  useEffect(() => { if (at !== seen.current) { seen.current = at; go(at, true); } }, [at, go]);
+
+  return (
+    <div ref={box} className="pager" data-swipe={swipe} onScroll={(event) => {
+      const element = event.currentTarget;
+      const now = Math.round(Math.abs(upright ? element.scrollTop / element.clientHeight : element.scrollLeft / element.clientWidth));
+      if (now !== seen.current && now < pages.length) { seen.current = now; onPage(now); }
+    }}>
+      {room && pages.map((page, index) => <Sheet key={page.id} page={page} number={index + 1} room={room} paged={pages.length > 1} {...rest} />)}
+    </div>
+  );
+}
+
 export function Phone() {
   const [layout, setLayout] = useState<Layout | null>(null);
-  const [state, setState] = useState<State | null>(null);
+  const [state, setState] = useState(UNKNOWN);
   const [trouble, setTrouble] = useState<Trouble | null>(null);
   const [notice, setNotice] = useState("");
+  const [page, setPage] = useState(() => Number(kept.get("page")) || 0);
   const [canStayAwake, awake, setAwake] = useAwake();
   const switchTheme = useTheme();
-  const limits = useRef<HTMLDialogElement>(null);
-  const revision = useRef(0);
   const language = layout?.language ?? (navigator.language.startsWith("th") ? "th" : "en");
-  const t = translator(texts, language);
+  const t = useMemo(() => words(language), [language]);
 
-  const look = useCallback(async () => {
-    try {
-      const now = await api.state();
-      if (now.revision !== revision.current) {
-        const newer = await api.layout();
-        revision.current = newer.revision;
-        setLayout(newer);
-      }
-      setState(now);
-      setTrouble(null);
-    } catch (error) {
-      const unpaired = error instanceof Refusal && error.status === 401;
-      // A used code says more than that the device is not paired.
-      setTrouble((before) => (unpaired ? (before === "code" ? "code" : "unpaired") : "offline"));
-    }
+  const lose = useCallback((error: unknown) => {
+    const unpaired = error instanceof Refusal && error.status === 401;
+    // A used code says more than that the device is not paired.
+    setTrouble((before) => (unpaired ? (before === "code" ? "code" : "unpaired") : "offline"));
+    // The app looks for the PC on every way it knows, and opens this page anew.
+    app?.lost?.();
+    return app === undefined;
   }, []);
 
   useEffect(() => {
-    let timer: number | undefined;
+    let stop: (() => void) | undefined;
     let over = false;
-    const loop = async () => {
-      if (!document.hidden) await look();
-      if (!over) timer = window.setTimeout(loop, EVERY);
+    let revision = 0;
+    const hear = (part: Partial<State>) => {
+      setTrouble(null);
+      if (Object.keys(part).length > 0) setState((before) => ({ ...before, ...part }));
+      if (part.revision !== undefined && part.revision !== revision) {
+        void api.layout().then((newer) => { revision = newer.revision; if (!over) setLayout(newer); }, (error: unknown) => { lose(error); });
+      }
     };
     const begin = async () => {
       const code = location.hash.slice(1);
@@ -225,14 +147,14 @@ export function Phone() {
           if (error instanceof Refusal) setTrouble("code");
         });
       }
-      void loop();
+      if (!over) stop = connect(hear, lose);
     };
     void begin();
-    const back = () => { if (!document.hidden) void look(); };
-    document.addEventListener("visibilitychange", back);
-    return () => { over = true; clearTimeout(timer); document.removeEventListener("visibilitychange", back); };
-  }, [look]);
+    return () => { over = true; stop?.(); };
+  }, [lose]);
 
+  const seen = layout !== null || trouble !== null;
+  useEffect(() => { if (seen) app?.ready?.(); }, [seen]);
   useEffect(() => { document.documentElement.lang = language; }, [language]);
   useEffect(() => {
     if (!notice) return;
@@ -241,34 +163,28 @@ export function Phone() {
   }, [notice]);
 
   const fail = useCallback((error: unknown) => {
-    if (!(error instanceof Refusal)) setTrouble("offline");
-    else if (error.status === 401) setTrouble("unpaired");
+    if (!(error instanceof Refusal) || error.status === 401) lose(error);
     else if (isFailure(error.reason)) setNotice(failures[language][error.reason]);
-    else setNotice(translator(texts, language)(error.reason === "gone" ? "gone" : "offline"));
-  }, [language]);
-  const run = useCallback((work: Promise<unknown>) => { void work.then(look, fail); }, [look, fail]);
+    else setNotice(words(language)(error.reason === "gone" ? "gone" : "offline"));
+  }, [language, lose]);
+  const run = useCallback((work: Promise<unknown>) => { void work.catch(fail); }, [fail]);
+  const turn = useCallback((to: number) => { kept.set("page", String(to)); setPage(to); }, []);
 
   if (!layout || trouble === "unpaired" || trouble === "code") {
     if (!trouble) return null;
-    return <main className="alone"><h1>{t(trouble)}</h1><p>{t(`${trouble}Hint`)}</p></main>;
+    return <main className="alone"><Moai of="deck" size={150} state="ghost" /><h1>{t(trouble)}</h1><p>{t(`${trouble}Hint`)}</p></main>;
   }
-
-  const plans = fullest(state?.usage ?? null);
+  const { pages } = layout;
+  const at = Math.min(page, pages.length - 1);
   return (
     <>
       <header>
-        <h1>Deck</h1>
-        {plans.length > 0 && (
-          <button type="button" className="usage" aria-label={`${t("usage")} ${plans.map((plan) => `${plan.name} ${plan.percent}%`).join(" ")}`} onClick={() => limits.current?.showModal()}>
-            {plans.map((plan) => (
-              <span key={plan.id} data-full={plan.percent >= 90 ? "" : undefined}>
-                <span><Logo of={plan.id} name={plan.name} size={14} />{plan.name}</span><b>{plan.percent}%</b><span className="ui-track"><span style={{ width: `${plan.percent}%` }} /></span>
-              </span>
-            ))}
-          </button>
+        <Moai of="deck" size={30} />
+        {pages.length > 1 && (
+          <nav>{pages.map(({ id }, index) => <button key={id} type="button" aria-label={t("page", { number: index + 1 })} aria-current={index === at ? "page" : undefined} onClick={() => turn(index)} />)}</nav>
         )}
         <span className="tools">
-          {document.fullscreenEnabled && !matchMedia("(display-mode: fullscreen)").matches && (
+          {!app && document.fullscreenEnabled && !matchMedia("(display-mode: fullscreen)").matches && (
             <IconButton name={t("full")} icon={Maximize} onClick={() => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())} />
           )}
           <IconButton name={t("theme")} icon={SunMoon} onClick={switchTheme} />
@@ -276,17 +192,8 @@ export function Phone() {
         </span>
       </header>
       <main data-offline={trouble ? "" : undefined} inert={trouble !== null}>
-        <MicKey muted={state?.sound.micMuted ?? null} t={t} press={() => run(api.mic())} />
-        <Sound sound={state?.sound} t={t} run={run} fail={fail} />
-        <section className="buttons">
-          {layout.buttons.map((button) => (
-            <button key={button.id} type="button" className="tile" onClick={() => { buzz(15); run(api.press(button.id)); }}>
-              <Picture name={button.icon} /><span>{button.label}</span>
-            </button>
-          ))}
-        </section>
+        <Pager pages={pages} swipe={layout.swipe} at={at} onPage={turn} t={t} language={language} state={state} run={run} fail={fail} />
       </main>
-      <Limits dialog={limits} plans={state?.usage ?? []} language={language} t={t} />
       <div className="notice" role="status">{trouble ? <><strong>{t(trouble)}</strong> {t(`${trouble}Hint`)}</> : notice}</div>
     </>
   );

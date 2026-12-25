@@ -1,0 +1,317 @@
+package app.noah.deck;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/**
+ * Deck's panel without a browser: no address bar, no word about missing internet, and it finds the PC by
+ * itself. Over the cable the PC is at this phone's own localhost, which `adb reverse` leads to Deck. A
+ * Wi-Fi address comes from Deck as well, when it opens this app, and is used while there is no cable.
+ */
+public final class Main extends Activity {
+    private static final int PORT = 8765;
+    private static final int PATIENCE = 1500;
+    /** Asked more and more seldom, since every try over the cable costs the PC something while nobody listens. */
+    private static final int AGAIN = 1500;
+    private static final int SELDOM = 6000;
+
+    private WebView web;
+    private View waiting;
+    private SharedPreferences kept;
+    /** Goes up to end the search that runs. */
+    private volatile int search;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        kept = getSharedPreferences("deck", MODE_PRIVATE);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (Build.VERSION.SDK_INT >= 28) {
+            getWindow().getAttributes().layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        }
+        FrameLayout all = new FrameLayout(this);
+        web = new WebView(this);
+        web.setBackgroundColor(ground());
+        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        WebSettings settings = web.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setTextZoom(100);
+        web.addJavascriptInterface(new Page(), "DeckApp");
+        web.setWebViewClient(new Client());
+        all.addView(web);
+        waiting = waiting();
+        all.addView(waiting);
+        setContentView(all);
+        take(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        take(intent);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        web.onResume();
+        if (waiting.getVisibility() == View.VISIBLE) seek(null);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        web.onPause();
+        search++;
+    }
+
+    @Override
+    protected void onDestroy() {
+        search++;
+        web.destroy();
+        super.onDestroy();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        // The bars come back when another window was in front.
+        if (focused) hideBars();
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration now) {
+        super.onConfigurationChanged(now);
+        waiting.setBackgroundColor(ground());
+        web.setBackgroundColor(ground());
+    }
+
+    @SuppressWarnings("deprecation")
+    private void hideBars() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController bars = getWindow().getInsetsController();
+            if (bars == null) return;
+            bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            bars.hide(WindowInsets.Type.systemBars());
+            return;
+        }
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+    }
+
+    private boolean dark() {
+        int night = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        return night == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    private int ground() {
+        return Color.parseColor(dark() ? "#28262a" : "#eceaec");
+    }
+
+    private View waiting() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setBackgroundColor(ground());
+        int dp = Math.round(getResources().getDisplayMetrics().density);
+        box.setPadding(32 * dp, 0, 32 * dp, 0);
+        ImageView moai = new ImageView(this);
+        moai.setImageResource(R.drawable.moai);
+        box.addView(moai, new LinearLayout.LayoutParams(150 * dp, 150 * dp));
+        for (int[] line : new int[][] {{R.string.seeking, 22}, {R.string.hint, 15}}) {
+            TextView text = new TextView(this);
+            text.setText(line[0]);
+            text.setTextSize(line[1]);
+            text.setGravity(Gravity.CENTER);
+            text.setTextColor(Color.parseColor("#8a838b"));
+            text.setMaxWidth(420 * dp);
+            text.setPadding(0, 10 * dp, 0, 0);
+            box.addView(text);
+        }
+        return box;
+    }
+
+    /** Deck says its port, and may bring a Wi-Fi address with a code that lets this phone in once. */
+    private void take(Intent intent) {
+        int port = intent == null ? 0 : intent.getIntExtra("port", 0);
+        if (port > 0 && port < 65536) kept.edit().putInt("port", port).apply();
+        String wifi = intent == null ? null : intent.getStringExtra("wifi");
+        seek(wifi != null && isPrivate(wifi) ? wifi : null);
+    }
+
+    /** Only http to an address of a home or office network: any app can start this one. */
+    private static boolean isPrivate(String address) {
+        Uri uri = Uri.parse(address);
+        String host = uri.getHost();
+        if (!"http".equals(uri.getScheme()) || host == null) return false;
+        return host.matches("(10\\.\\d{1,3}|192\\.168|172\\.(1[6-9]|2\\d|3[01])|169\\.254)(\\.\\d{1,3}){2}");
+    }
+
+    private String cable() {
+        return "http://127.0.0.1:" + kept.getInt("port", PORT) + "/";
+    }
+
+    private static String base(String address) {
+        Uri uri = Uri.parse(address);
+        return "http://" + uri.getHost() + ":" + uri.getPort() + "/";
+    }
+
+    /** Asks each address again and again until one answers, and shows it. */
+    private void seek(final String invitation) {
+        final int mine = ++search;
+        new Thread(() -> {
+            if (invitation != null) join(invitation);
+            int pause = AGAIN;
+            while (search == mine) {
+                for (String base : new String[] {cable(), kept.getString("wifi", null)}) {
+                    if (base == null || search != mine || !answers(base)) continue;
+                    runOnUiThread(() -> {
+                        if (search == mine) open(base);
+                    });
+                    return;
+                }
+                try {
+                    Thread.sleep(pause);
+                    pause = Math.min(SELDOM, pause * 3 / 2);
+                } catch (InterruptedException stop) {
+                    return;
+                }
+            }
+        }, "seek").start();
+    }
+
+    private void open(String base) {
+        search++;
+        web.loadUrl(base);
+    }
+
+    private static HttpURLConnection ask(String address) throws IOException {
+        HttpURLConnection ask = (HttpURLConnection) new URL(address).openConnection();
+        ask.setConnectTimeout(PATIENCE);
+        ask.setReadTimeout(PATIENCE);
+        ask.setUseCaches(false);
+        return ask;
+    }
+
+    private static boolean answers(String base) {
+        try {
+            HttpURLConnection ask = ask(base + "api/layout");
+            String cookie = CookieManager.getInstance().getCookie(base);
+            if (cookie != null) ask.setRequestProperty("Cookie", cookie);
+            try {
+                return ask.getResponseCode() == 200;
+            } finally {
+                ask.disconnect();
+            }
+        } catch (IOException away) {
+            return false;
+        }
+    }
+
+    /** Pairs over Wi-Fi with the code after the #, unless this phone is let in already. */
+    private void join(String invitation) {
+        String base = base(invitation);
+        String code = Uri.parse(invitation).getFragment();
+        if (answers(base)) {
+            kept.edit().putString("wifi", base).apply();
+            return;
+        }
+        if (code == null) return;
+        try {
+            HttpURLConnection ask = ask(base + "api/pair");
+            try {
+                ask.setDoOutput(true);
+                ask.setRequestProperty("Content-Type", "application/json");
+                ask.setRequestProperty("X-Deck", "1");
+                byte[] body = new JSONObject().put("code", code).put("name", Build.MODEL)
+                        .toString().getBytes(StandardCharsets.UTF_8);
+                try (OutputStream out = ask.getOutputStream()) {
+                    out.write(body);
+                }
+                String cookie = ask.getHeaderField("Set-Cookie");
+                if (ask.getResponseCode() == 204 && cookie != null) {
+                    CookieManager.getInstance().setCookie(base, cookie);
+                    CookieManager.getInstance().flush();
+                    kept.edit().putString("wifi", base).apply();
+                }
+            } finally {
+                ask.disconnect();
+            }
+        } catch (IOException | JSONException away) {
+            // The cable still works.
+        }
+    }
+
+    private final class Client extends WebViewClient {
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            // The panel has no links; nothing else belongs in here.
+            return true;
+        }
+
+        @Override
+        public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+            if (!request.isForMainFrame()) return;
+            waiting.setVisibility(View.VISIBLE);
+            seek(null);
+        }
+    }
+
+    /** What the page may ask of the app, called on a thread of the WebView's own. */
+    private final class Page {
+        @JavascriptInterface
+        public void awake(final boolean on) {
+            runOnUiThread(() -> {
+                int flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
+                if (on) getWindow().addFlags(flag); else getWindow().clearFlags(flag);
+            });
+        }
+
+        /** The page lost the PC: another way may work, such as Wi-Fi once the cable is out. */
+        @JavascriptInterface
+        public void lost() {
+            runOnUiThread(() -> seek(null));
+        }
+
+        /** There is something to see. */
+        @JavascriptInterface
+        public void ready() {
+            runOnUiThread(() -> waiting.setVisibility(View.GONE));
+        }
+    }
+}

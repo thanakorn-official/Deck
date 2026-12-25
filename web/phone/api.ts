@@ -1,11 +1,24 @@
+import type { Kind, Swipe } from "../tile";
 import type { Language } from "../words";
 
-export interface Layout { revision: number; language: Language; buttons: { id: string; label: string; icon: string }[] }
+interface Place<K extends Kind> { id: string; w: number; h: number; kind: K }
+export type Tile =
+  | (Place<"button"> & { label: string; icon: string })
+  | (Place<"timer"> & { minutes: number })
+  | Place<Exclude<Kind, "button" | "timer">>;
+export interface Page { id: string; tiles: Tile[] }
+export interface Layout { revision: number; language: Language; swipe: Swipe; pages: Page[] }
 export interface Limit { scope: string | null; minutes: number | null; usedPercent: number; resetsAt: number | null }
 export interface Plan { id: string; name: string; limits: Limit[] }
+export interface Sound { volume: number | null; soundMuted: boolean; micMuted: boolean | null }
+export interface Pc { cpu: number; memory: number; down: number; up: number; battery: { level: number; charging: boolean } | null }
+export interface Media { title: string; artist: string; playing: boolean; art: string | null }
+/** What the PC tells; a part is null while there is nothing to tell. */
 export interface State {
   revision: number;
-  sound: { volume: number | null; soundMuted: boolean; micMuted: boolean | null };
+  sound: Sound | null;
+  pc: Pc | null;
+  media: Media | null;
   /** From NOAH; null while it is not running. */
   usage: Plan[] | null;
 }
@@ -16,23 +29,26 @@ export class Refusal extends Error {
 }
 
 async function ask(path: string, body?: object): Promise<Response> {
+  // AbortSignal.timeout is too new for older iPads.
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 6000);
   const answer = await fetch(`/api/${path}`, {
-    signal: AbortSignal.timeout(6000),
+    signal: stop.signal,
     // The header keeps other web pages from pressing buttons: see server.rs.
     ...(body && { method: "POST", headers: { "Content-Type": "application/json", "X-Deck": "1" }, body: JSON.stringify(body) }),
-  });
+  }).finally(() => clearTimeout(timer));
   if (answer.ok) return answer;
   const said = (await answer.json().catch(() => ({}))) as { error?: string };
   throw new Refusal(answer.status, said.error ?? "refused");
 }
 
 export const api = {
-  layout: async () => (await (await ask("buttons")).json()) as Layout,
-  state: async () => (await (await ask("state")).json()) as State,
+  layout: async () => (await (await ask("layout")).json()) as Layout,
   press: (id: string) => ask("press", { id }),
   mic: () => ask("mic", {}),
   speakers: () => ask("speakers", {}),
   volume: (percent: number) => ask("volume", { percent }),
+  media: (track: "previous" | "play" | "next") => ask("media", { track }),
   pair: (code: string, name: string) => ask("pair", { code, name }),
 };
 

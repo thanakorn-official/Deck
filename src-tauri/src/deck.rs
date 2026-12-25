@@ -1,6 +1,7 @@
 //! What Deck knows: its settings, the pairing code on show, and which devices are here.
 
 use crate::hands::Hands;
+use crate::live::Live;
 use crate::lock;
 use crate::noah::Noah;
 use crate::settings::{Paired, Settings};
@@ -15,7 +16,7 @@ use std::time::{Duration, Instant};
 
 /// How long a QR code can be used.
 pub const CODE_AGE: Duration = Duration::from_secs(300);
-/// The page asks every second.
+/// A page that is open asks or listens more often than this.
 const HERE: Duration = Duration::from_secs(5);
 
 /// A file of the page: its bytes and type.
@@ -32,6 +33,7 @@ pub struct Deck {
     pub hands: Box<dyn Hands>,
     pub noah: Noah,
     pub files: Files,
+    pub live: Live,
 }
 
 /// Something nobody can guess.
@@ -65,6 +67,7 @@ impl Deck {
             hands: Box::new(hands),
             noah,
             files: Box::new(files),
+            live: Live::default(),
         }
     }
 
@@ -80,6 +83,7 @@ impl Deck {
             files::save(&self.file, &new)?;
             *settings = new;
             self.revision.fetch_add(1, Ordering::Relaxed);
+            self.live.wake();
         }
         Ok(result)
     }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ground">#eceaec</color>
+    <string name="seeking">กำลังหาคอม</string>
+    <string name="hint">เสียบสาย USB และเปิด Deck บนคอม แล้วแผงจะขึ้นเอง ไม่ต้องใช้อินเทอร์เน็ต</string>
+</resources>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="seeking">Looking for the PC</string>
+    <string name="hint">Plug in the USB cable and open Deck on the PC. The panel comes up by itself. No internet is needed.</string>
+</resources>

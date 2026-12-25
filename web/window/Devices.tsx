@@ -1,6 +1,6 @@
 /** The phones and tablets that show the panel, over USB and over Wi-Fi. */
-import { Actions, Button, Hint, IconButton, Problem, QrCode, Stone, Switch } from "@noah/ui";
-import { ExternalLink, QrCode as QrIcon, X } from "lucide-react";
+import { Actions, Button, Hint, IconButton, Moai, Problem, QrCode, Switch } from "@noah/ui";
+import { ExternalLink, Globe, QrCode as QrIcon, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, type Invitation, type Overview, type UsbDevice } from "./api";
 import type { T } from "./i18n";
@@ -12,6 +12,22 @@ function standing(device: UsbDevice, on: boolean, t: T): string {
   if (device.standing === "unauthorized") return t("unauthorized");
   if (device.standing === "offline") return t("away");
   return t(device.linked ? "linked" : "linking");
+}
+
+/** Deck's own app needs no internet and no browser; the browser is for devices that refuse the app. */
+function OnDevice({ device, t, run }: { device: UsbDevice; t: T; run: Run }) {
+  const [busy, setBusy] = useState(false);
+  const open = (browser: boolean) => { setBusy(true); void run(api.openOnDevice(device.serial, browser)).then(() => setBusy(false)); };
+  const word = device.app === "missing" ? "installApp" : device.app === "old" ? "updateApp" : "openPage";
+  return (
+    <>
+      {word === "installApp" && <Hint>{t("installHint")}</Hint>}
+      <Actions>
+        <Button kind={word === "openPage" ? "plain" : "primary"} icon={ExternalLink} disabled={busy} onClick={() => open(false)}>{t(busy ? "opening" : word)}</Button>
+        <Button kind="quiet" icon={Globe} disabled={busy} onClick={() => open(true)}>{t("openBrowser")}</Button>
+      </Actions>
+    </>
+  );
 }
 
 function Wifi({ overview, t, run }: { overview: Overview; t: T; run: Run }) {
@@ -33,7 +49,7 @@ function Wifi({ overview, t, run }: { overview: Overview; t: T; run: Run }) {
           <ul className="devices">
             {overview.paired.map((device) => (
               <li key={device.id}>
-                <Stone small state={device.here ? "whole" : "outline"} />
+                <Moai of="deck" size={34} state={device.here ? "whole" : "ghost"} />
                 <span>{device.name}<small>{t(device.here ? "here" : "notHere")}</small></span>
                 <IconButton name={t("forget", { name: device.name })} icon={X} onClick={() => void run(api.forget(device.id))} />
               </li>
@@ -44,7 +60,7 @@ function Wifi({ overview, t, run }: { overview: Overview; t: T; run: Run }) {
         {invitation ? (
           <figure>
             <QrCode size={invitation.size} dots={invitation.dots} label={t("invite")} />
-            <figcaption><Hint>{t("scan", { minutes: Math.round(invitation.seconds / 60) })}</Hint></figcaption>
+            <figcaption><Hint>{t("scan", { minutes: Math.round(invitation.seconds / 60) })}</Hint><Hint>{t("scanApple")}</Hint></figcaption>
             <Button onClick={() => { setInvitation(undefined); void run(api.stopInviting()); }}>{t("cancel")}</Button>
           </figure>
         ) : <Actions><Button icon={QrIcon} onClick={() => void invite()}>{t("invite")}</Button></Actions>}
@@ -65,7 +81,7 @@ export function Devices({ overview, t, run }: { overview: Overview; t: T; run: R
           return (
             <div key={device.serial} className="usb">
               <Switch label={device.name} hint={standing(device, on, t)} on={on} onChange={(value) => void run(api.setUsb(device.serial, value))} />
-              {on && device.linked && <Button icon={ExternalLink} onClick={() => void run(api.openOnDevice(device.serial))}>{t("openPage")}</Button>}
+              {on && device.linked && <OnDevice device={device} t={t} run={run} />}
             </div>
           );
         })}

@@ -1,14 +1,8 @@
 import { expect, test } from "vitest";
 import { deviceName } from "./api";
-import { fullest, limitName, resetText } from "./usage";
+import { limitName, resetText } from "./usage";
 
 const limit = (usedPercent: number, minutes: number | null = 300, scope: string | null = null) => ({ usedPercent, minutes, scope, resetsAt: null });
-
-test("a plan shows its fullest limit, and one without limits is left out", () => {
-  const plans = [{ id: "claude", name: "Claude Code", limits: [limit(12), limit(80)] }, { id: "x", name: "X", limits: [] }];
-  expect(fullest(plans)).toEqual([{ id: "claude", name: "Claude", percent: 80 }]);
-  expect(fullest(null)).toEqual([]);
-});
 
 test("limits are named by their span", () => {
   expect(limitName(limit(1), "th")).toBe("5 ชั่วโมง");
