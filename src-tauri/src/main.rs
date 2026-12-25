@@ -1,8 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-//! NOAH Deck: phones and tablets as button panels for this PC.
+//! Deck: phones and tablets as button panels for this PC.
 
 mod adb;
+mod batteries;
 mod deck;
+mod gpu;
 mod hands;
 mod keys;
 mod live;
@@ -21,8 +23,12 @@ use noah_kit::badge::{self, Mood};
 use noah_kit::selfupdate::{self, After, SelfUpdate, State};
 use noah_kit::{HIDDEN_ARG, autostart, card};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use server::Way;
-use settings::{Action, Language, MOST_COLUMNS, MOST_PAGES, MOST_TILES, Page, Screen, Swipe, Tile};
+use settings::{
+    Action, Language, MOST_COLUMNS, MOST_PAGES, MOST_ROWS, MOST_TILES, Page, Screen, Spot, Swipe,
+    Tile,
+};
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -34,6 +40,8 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
+/// The name Windows starts it by when the user signs in. It is the one from before Deck was called only Deck,
+/// so that the choice made then still counts; nobody sees it.
 const PRODUCT: &str = "NOAH Deck";
 const TRAY: &str = "deck";
 /// How often USB is looked at, and a port that another program holds is tried again.
@@ -178,9 +186,9 @@ fn save_tile(deck: Known<'_>, page: String, tile: Tile) -> Answer {
     })
 }
 
-/// Puts a tile at a place of a page, which may be another one.
+/// Puts a tile on another page, in the first gap there.
 #[tauri::command(async)]
-fn move_tile(deck: Known<'_>, id: String, page: String, to: usize) -> Answer {
+fn move_tile(deck: Known<'_>, id: String, page: String) -> Answer {
     change_pages(&deck, |pages| {
         let full = |one: &Page| {
             one.tiles.len() >= MOST_TILES && one.tiles.iter().all(|tile| tile.id != id)
@@ -194,8 +202,10 @@ fn move_tile(deck: Known<'_>, id: String, page: String, to: usize) -> Answer {
             let at = page.tiles.iter().position(|tile| tile.id == id)?;
             Some(page.tiles.remove(at))
         });
-        if let (Some(tile), Some(page)) = (taken, pages.iter_mut().find(|one| one.id == page)) {
-            page.tiles.insert(to.min(page.tiles.len()), tile);
+        if let (Some(mut tile), Some(page)) = (taken, pages.iter_mut().find(|one| one.id == page)) {
+            // Its cell was one of the page it comes from.
+            (tile.wide, tile.tall) = (None, None);
+            page.tiles.push(tile);
         }
         Ok(())
     })
@@ -217,12 +227,7 @@ fn add_page(deck: Known<'_>, id: String) -> Answer {
         if pages.len() >= MOST_PAGES {
             return Err(Problem::Full);
         }
-        pages.push(Page {
-            id,
-            tiles: Vec::new(),
-            wide: None,
-            tall: None,
-        });
+        pages.push(Page::new(id, Vec::new()));
         Ok(())
     })
 }
@@ -249,47 +254,95 @@ fn remove_page(deck: Known<'_>, id: String) -> Answer {
     })
 }
 
-/// A new size for a tile.
+/// Where a tile lies and how large it is.
 #[derive(Deserialize)]
-struct Resized {
+struct Lying {
     id: String,
+    x: u8,
+    y: u8,
     w: u8,
     h: u8,
 }
 
-/// How many columns a page has on screens that lie down (`wide`) or stand up, and with it the new size of
-/// a tile. A size only makes sense in the grid it was drawn in, so that grid stays.
+/// The grid of a page on screens that lie down (`wide`) or stand up, and the cells of its tiles there. A cell
+/// only makes sense in the grid it was chosen in, so both come together. Without `tiles` they stay as they
+/// are, and without columns every device lays the page out as it sees fit.
 #[tauri::command(async)]
 fn shape_page(
     deck: Known<'_>,
     id: String,
     wide: bool,
     columns: Option<u8>,
-    tile: Option<Resized>,
+    rows: Option<u8>,
+    tiles: Option<Vec<Lying>>,
 ) -> Answer {
-    if columns.is_some_and(|columns| !(2..=MOST_COLUMNS).contains(&columns)) {
+    if columns.is_some_and(|columns| !(2..=MOST_COLUMNS).contains(&columns))
+        || rows.is_some_and(|rows| !(1..=MOST_ROWS).contains(&rows))
+    {
         return Err(Problem::Button);
     }
     change_pages(&deck, |pages| {
-        let Some(page) = pages.iter_mut().find(|page| page.id == id) else {
-            return Ok(());
-        };
-        if let Some(Resized { id, w, h }) = tile
-            && let Some(tile) = page.tiles.iter_mut().find(|tile| tile.id == id)
-        {
-            let resized = Tile {
-                w,
-                h,
-                ..tile.clone()
-            };
-            if !resized.is_sound() {
-                return Err(Problem::Button);
-            }
-            *tile = resized;
+        match pages.iter_mut().find(|page| page.id == id) {
+            Some(page) => shape(page, wide, columns, rows, tiles.as_deref()),
+            None => Ok(()),
         }
-        *(if wide { &mut page.wide } else { &mut page.tall }) = columns;
-        Ok(())
     })
+}
+
+fn shape(
+    page: &mut Page,
+    wide: bool,
+    columns: Option<u8>,
+    rows: Option<u8>,
+    lying: Option<&[Lying]>,
+) -> Answer {
+    let mut tiles = page.tiles.clone();
+    for tile in &mut tiles {
+        let spot = if wide { &mut tile.wide } else { &mut tile.tall };
+        let Some(columns) = columns else {
+            *spot = None;
+            continue;
+        };
+        let lying = lying.unwrap_or_default().iter();
+        if let Some(&Lying { x, y, w, h, .. }) = lying.into_iter().find(|one| one.id == tile.id) {
+            // A new size also counts where the tile has no place yet.
+            let before = spot.map_or((tile.w.min(columns), tile.h), |spot| (spot.2, spot.3));
+            if before != (w, h) {
+                (tile.w, tile.h) = (w, h);
+            }
+            *spot = Some(Spot(x, y, w, h));
+        }
+    }
+    if !tiles.iter().all(Tile::is_sound) {
+        return Err(Problem::Button);
+    }
+    page.tiles = tiles;
+    if wide {
+        (page.wide, page.wide_rows) = (columns, rows);
+    } else {
+        (page.tall, page.tall_rows) = (columns, rows);
+    }
+    Ok(())
+}
+
+/// What there is to choose from for a tile: null where nobody tells.
+#[derive(Serialize)]
+struct Choices {
+    /// The AI plans with their limits, from NOAH.
+    usage: Value,
+    /// The devices of the Battery program.
+    batteries: Value,
+}
+
+/// What is known right now. The plans come later when nobody asked for them yet, so the window asks again.
+#[tauri::command]
+fn choices(deck: Known<'_>) -> Choices {
+    let asking = deck.inner().clone();
+    tauri::async_runtime::spawn(async move { asking.noah.refresh_usage().await });
+    Choices {
+        usage: deck.noah.usage(),
+        batteries: deck.batteries.read(),
+    }
 }
 
 #[tauri::command(async)]
@@ -688,6 +741,7 @@ fn main() {
             set_swipe,
             try_action,
             choose_file,
+            choices,
             noah_programs,
             set_usb,
             open_on_device,
@@ -726,6 +780,15 @@ fn main() {
             tauri::async_runtime::spawn(live::run(deck.clone()));
             app.manage(deck);
             app.manage(links);
+            let leaving = app.clone();
+            app.state::<SelfUpdate>().before_install(move || {
+                let app = leaving.clone();
+                // On a thread of its own, since this may be called from one that must not wait.
+                let left = std::thread::spawn(move || {
+                    tauri::async_runtime::block_on(leave_devices(&app));
+                });
+                let _ = left.join();
+            });
             tray(app, settings.language)?;
             let handle = app.clone();
             tauri::async_runtime::spawn(async move {
@@ -763,7 +826,7 @@ fn main() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("NOAH Deck could not start");
+        .expect("Deck could not start");
     app.run(|app, event| match event {
         // The last window closing is not the end: the phones work until "Quit".
         RunEvent::ExitRequested {
@@ -772,4 +835,44 @@ fn main() {
         RunEvent::Exit => tauri::async_runtime::block_on(leave_devices(app)),
         _ => {}
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cells_are_kept_with_the_grid_they_were_chosen_in() {
+        let mut page = settings::Settings::default().pages.swap_remove(1);
+        let clock = |x, w| Lying {
+            id: "clock".into(),
+            x,
+            y: 3,
+            w,
+            h: 1,
+        };
+        shape(&mut page, true, Some(6), Some(5), Some(&[clock(2, 4)])).unwrap();
+        assert_eq!(
+            (page.wide, page.wide_rows, page.tall),
+            (Some(6), Some(5), None)
+        );
+        let tile = page.tiles[0].clone();
+        assert_eq!((tile.wide, tile.tall), (Some(Spot(2, 3, 4, 1)), None));
+        assert_eq!((tile.w, tile.h), (4, 1));
+        // More columns, and the tiles stay.
+        shape(&mut page, true, Some(7), None, None).unwrap();
+        assert_eq!(page.tiles[0].wide, Some(Spot(2, 3, 4, 1)));
+        // Too wide for the other way up, where it is made as wide as there is room.
+        shape(&mut page, false, Some(3), None, Some(&[clock(0, 3)])).unwrap();
+        let tile = &page.tiles[0];
+        assert_eq!((tile.tall, tile.w), (Some(Spot(0, 3, 3, 1)), 4));
+        // Nothing is kept of what cannot be.
+        assert!(shape(&mut page, true, Some(3), None, Some(&[clock(0, 0)])).is_err());
+        assert_eq!(
+            (page.wide, page.tiles[0].tall),
+            (Some(7), Some(Spot(0, 3, 3, 1)))
+        );
+        shape(&mut page, true, None, None, None).unwrap();
+        assert_eq!((page.wide, page.tiles[0].wide), (None, None));
+    }
 }

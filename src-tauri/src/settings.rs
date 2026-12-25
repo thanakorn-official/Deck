@@ -7,6 +7,10 @@ pub const MOST_PAGES: usize = 12;
 /// Cells side by side. A device that shows fewer makes a wide tile as wide as itself.
 pub const MOST_COLUMNS: u8 = 12;
 const HIGHEST: u8 = 8;
+/// Rows of a page. What is put further down is not worth the scrolling.
+pub const MOST_ROWS: u8 = 16;
+/// What one tile can be told to show, far more than anyone has.
+const MOST_PICKED: usize = 40;
 /// Screens that are remembered, the latest first.
 pub const MOST_SCREENS: usize = 6;
 
@@ -42,7 +46,33 @@ pub enum Action {
     },
 }
 
-/// What a tile shows and does.
+/// A figure of this PC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Part {
+    Cpu,
+    Gpu,
+    Memory,
+    /// How full the disk of Windows is.
+    Disk,
+    /// What is received and sent.
+    Net,
+}
+
+/// The battery of this PC. The others are named as the Battery program names them.
+pub const THIS_PC: &str = "pc";
+/// Every battery there is, whichever they are at the time.
+pub const EVERY_BATTERY: &str = "*";
+
+fn busy() -> Vec<Part> {
+    vec![Part::Cpu, Part::Memory, Part::Net]
+}
+
+fn this_pc() -> Vec<String> {
+    vec![THIS_PC.into()]
+}
+
+/// What a tile shows and does. What it can be told to leave out has the value it had before it could.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Show {
@@ -59,14 +89,38 @@ pub enum Show {
     /// What plays on this PC.
     Media,
     /// How busy this PC is.
-    System,
-    Battery,
-    /// The limits of the AI plans, from NOAH.
-    Usage,
+    System {
+        #[serde(default = "busy")]
+        parts: Vec<Part>,
+    },
+    Battery {
+        #[serde(default = "this_pc")]
+        of: Vec<String>,
+    },
+    /// The limits of the AI plans, from NOAH. Each is a plan, for its fullest limit, or `plan/limit`; none at
+    /// all stands for every plan. `web/phone/usage.ts` names them.
+    Usage {
+        #[serde(default)]
+        of: Vec<String>,
+    },
     /// Counts down on the phone itself.
     Timer {
         minutes: u16,
     },
+}
+
+/// The cell of a corner, and how many cells wide and high: `x`, `y`, `w`, `h`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Spot(pub u8, pub u8, pub u8, pub u8);
+
+impl Spot {
+    fn is_sound(self) -> bool {
+        self.0 < MOST_COLUMNS && self.1 < MOST_ROWS && is_size(self.2, self.3)
+    }
+}
+
+fn is_size(w: u8, h: u8) -> bool {
+    (1..=MOST_COLUMNS).contains(&w) && (1..=HIGHEST).contains(&h)
 }
 
 /// One place on a page, `w` by `h` cells large.
@@ -75,6 +129,12 @@ pub struct Tile {
     pub id: String,
     pub w: u8,
     pub h: u8,
+    /// Where it was put on screens that lie down and that stand up. Without a place it goes to the first gap,
+    /// `w` by `h` large.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wide: Option<Spot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tall: Option<Spot>,
     #[serde(flatten)]
     pub show: Show,
 }
@@ -84,12 +144,18 @@ impl Tile {
         let show = match &self.show {
             Show::Button { label, action, .. } => !label.trim().is_empty() && action.is_sound(),
             Show::Timer { minutes } => (1..=600).contains(minutes),
+            Show::System { parts } => (1..=5).contains(&parts.len()),
+            Show::Battery { of } => !of.is_empty() && are_names(of),
+            Show::Usage { of } => are_names(of),
             _ => true,
         };
-        show && !self.id.is_empty()
-            && (1..=MOST_COLUMNS).contains(&self.w)
-            && (1..=HIGHEST).contains(&self.h)
+        let mut spots = self.wide.iter().chain(&self.tall);
+        show && !self.id.is_empty() && is_size(self.w, self.h) && spots.all(|spot| spot.is_sound())
     }
+}
+
+fn are_names(of: &[String]) -> bool {
+    of.len() <= MOST_PICKED && of.iter().all(|name| (1..=300).contains(&name.len()))
 }
 
 impl Action {
@@ -107,6 +173,7 @@ impl Action {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Page {
     pub id: String,
     pub tiles: Vec<Tile>,
@@ -116,6 +183,24 @@ pub struct Page {
     pub wide: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tall: Option<u8>,
+    /// The rows there are at least, chosen the same way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wide_rows: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tall_rows: Option<u8>,
+}
+
+impl Page {
+    pub fn new(id: String, tiles: Vec<Tile>) -> Self {
+        Self {
+            id,
+            tiles,
+            wide: None,
+            tall: None,
+            wide_rows: None,
+            tall_rows: None,
+        }
+    }
 }
 
 /// The room a device has for a page, in its own pixels, so that the window can show a page as it will be.
@@ -259,6 +344,8 @@ fn button(id: &str, label: &str, icon: &str, action: Action) -> Tile {
         id: id.into(),
         w: 1,
         h: 1,
+        wide: None,
+        tall: None,
         show: Show::Button {
             label: label.into(),
             icon: icon.into(),
@@ -273,6 +360,8 @@ fn first_pages(buttons: Vec<Tile>) -> Vec<Page> {
         id: id.into(),
         w,
         h,
+        wide: None,
+        tall: None,
         show,
     };
     let mut tiles = vec![
@@ -281,25 +370,25 @@ fn first_pages(buttons: Vec<Tile>) -> Vec<Page> {
     ];
     tiles.extend(buttons);
     vec![
-        Page {
-            id: "main".into(),
-            tiles,
-            wide: None,
-            tall: None,
-        },
-        Page {
-            id: "look".into(),
-            tiles: vec![
+        Page::new("main".into(), tiles),
+        Page::new(
+            "look".into(),
+            vec![
                 tile("clock", 3, 1, Show::Clock),
                 tile("media", 3, 1, Show::Media),
-                tile("system", 2, 1, Show::System),
-                tile("battery", 1, 1, Show::Battery),
-                tile("usage", 2, 2, Show::Usage),
+                tile("system", 2, 1, Show::System { parts: busy() }),
+                tile(
+                    "battery",
+                    1,
+                    1,
+                    Show::Battery {
+                        of: vec![EVERY_BATTERY.into()],
+                    },
+                ),
+                tile("usage", 2, 2, Show::Usage { of: Vec::new() }),
                 tile("timer", 1, 2, Show::Timer { minutes: 25 }),
             ],
-            wide: None,
-            tall: None,
-        },
+        ),
     ]
 }
 
@@ -373,6 +462,19 @@ mod tests {
     }
 
     #[test]
+    fn tiles_from_before_they_had_a_choice_show_what_they_showed() {
+        let old = r#"{"pages":[{"id":"p","wide":4,"tiles":[
+            {"id":"a","w":2,"h":1,"kind":"system"},{"id":"b","w":1,"h":1,"kind":"battery"},{"id":"c","w":2,"h":2,"kind":"usage"}]}]}"#;
+        let old: Settings = serde_json::from_str(old).unwrap();
+        let shows: Vec<_> = old.pages[0].tiles.iter().map(|tile| &tile.show).collect();
+        assert_eq!(*shows[0], Show::System { parts: busy() });
+        assert_eq!(*shows[1], Show::Battery { of: this_pc() });
+        assert_eq!(*shows[2], Show::Usage { of: Vec::new() });
+        assert!(old.pages[0].tiles.iter().all(Tile::is_sound));
+        assert_eq!((old.pages[0].wide, old.pages[0].wide_rows), (Some(4), None));
+    }
+
+    #[test]
     fn a_tile_that_is_not_filled_in_is_not_sound() {
         let good = button("a", "A", "star", Action::Lock);
         assert!(good.is_sound());
@@ -388,6 +490,14 @@ mod tests {
             },
             Tile {
                 show: Show::Timer { minutes: 0 },
+                ..good.clone()
+            },
+            Tile {
+                show: Show::System { parts: Vec::new() },
+                ..good.clone()
+            },
+            Tile {
+                tall: Some(Spot(0, MOST_ROWS, 1, 1)),
                 ..good.clone()
             },
         ] {

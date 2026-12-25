@@ -14,7 +14,7 @@ type Trouble = "offline" | "unpaired" | "code";
 /** What Deck's own app for Android offers: android/java/app/noah/deck/Main.java. */
 interface App { awake?(on: boolean): void; lost?(): void; ready?(): void }
 const app = (window as unknown as { DeckApp?: App }).DeckApp;
-const UNKNOWN: State = { revision: 0, sound: null, pc: null, media: null, usage: null };
+const UNKNOWN: State = { revision: 0, sound: null, pc: null, media: null, usage: null, batteries: null };
 
 function useAwake() {
   const can = app !== undefined || "wakeLock" in navigator;
@@ -54,13 +54,14 @@ type Shared = Doing & { t: T; language: Layout["language"]; state: State; paged:
 
 const Sheet = memo(function Sheet({ page, number, room, ...rest }: Shared & { page: Page; number: number }) {
   const { grid, at } = useMemo(() => {
-    const grid = arrange(page.tiles, room, isWide(room) ? page.wide : page.tall);
-    return { grid, at: places(page.tiles, grid.columns).at };
+    const wide = isWide(room);
+    const grid = arrange(page.tiles, room, wide ? { columns: page.wide, rows: page.wideRows } : { columns: page.tall, rows: page.tallRows });
+    return { grid, at: places(page.tiles, grid.columns, wide ? "wide" : "tall").at };
   }, [page, room]);
   return (
     <section className="page" aria-label={rest.t("page", { number })}>
       {page.tiles.length === 0 ? <p className="empty">{rest.t("empty")}</p> : (
-        <div className="grid" style={{ gridTemplateColumns: `repeat(${grid.columns}, minmax(0, 1fr))`, gridAutoRows: `${grid.h}px`, gap: grid.gap }}>
+        <div className="grid" style={{ gridTemplateColumns: `repeat(${grid.columns}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${grid.rows}, ${grid.h}px)`, gridAutoRows: `${grid.h}px`, gap: grid.gap }}>
           {page.tiles.map((tile, index) => <Place key={tile.id} tile={tile} at={at[index]!} grid={grid} {...rest} />)}
         </div>
       )}

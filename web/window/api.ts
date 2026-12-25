@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { Kind, Room, Swipe } from "../tile";
+import type { Device, PageOf, Plan, TileOf } from "../choice";
+import type { Box, Room, Swipe } from "../tile";
 import type { Language } from "../words";
 
 export type Action =
@@ -9,12 +10,8 @@ export type Action =
   | { type: "url"; url: string }
   | { type: "program"; id: string }
   | { type: "lock" };
-interface Place<K extends Kind> { id: string; w: number; h: number; kind: K }
-export type Tile =
-  | (Place<"button"> & { label: string; icon: string; action: Action })
-  | (Place<"timer"> & { minutes: number })
-  | Place<Exclude<Kind, "button" | "timer">>;
-export interface Page { id: string; tiles: Tile[]; wide?: number; tall?: number }
+export type Tile = TileOf<{ action: Action }>;
+export type Page = PageOf<{ action: Action }>;
 export interface Screen extends Room { id: string; name: string }
 export interface UsbDevice { serial: string; name: string; standing: "ready" | "unauthorized" | "offline"; linked: boolean; app: "missing" | "old" | "ready" | null }
 export interface Options { keepRunning: boolean; autoUpdate: boolean; language: Language }
@@ -47,13 +44,17 @@ export const api = {
   overview: () => invoke<Overview>("overview"),
   /** A new tile goes to the end of the page. */
   saveTile: (page: string, tile: Tile) => invoke<void>("save_tile", { page, tile }),
-  moveTile: (id: string, page: string, to: number) => invoke<void>("move_tile", { id, page, to }),
+  /** To the first gap of another page. */
+  moveTile: (id: string, page: string) => invoke<void>("move_tile", { id, page }),
   removeTile: (id: string) => invoke<void>("remove_tile", { id }),
   addPage: (id: string) => invoke<void>("add_page", { id }),
   movePage: (id: string, to: number) => invoke<void>("move_page", { id, to }),
   removePage: (id: string) => invoke<void>("remove_page", { id }),
-  /** Fixes the columns of a page on screens that lie down or stand up, or lets each device choose again. */
-  shapePage: (id: string, wide: boolean, columns: number | null, tile: { id: string; w: number; h: number } | null) => invoke<void>("shape_page", { id, wide, columns, tile }),
+  /** The grid of a page on screens that lie down or stand up, and where its tiles are in it. Without columns each
+      device lays the page out again by itself. */
+  shapePage: (id: string, wide: boolean, columns: number | null, rows: number | null, tiles: (Box & { id: string })[] | null) => invoke<void>("shape_page", { id, wide, columns, rows, tiles }),
+  /** What a tile can show; null where the program that knows does not run. */
+  choices: () => invoke<{ usage: Plan[] | null; batteries: Device[] | null }>("choices"),
   setSwipe: (swipe: Swipe) => invoke<void>("set_swipe", { swipe }),
   tryAction: (action: Action) => invoke<void>("try_action", { action }),
   chooseFile: () => invoke<string | null>("choose_file"),

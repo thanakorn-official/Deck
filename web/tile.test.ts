@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { arrange, canBe, KINDS, places, pulled, SIZES } from "./tile";
+import { arrange, canBe, KINDS, landing, places, pulled, settle, sizeAt, SIZES } from "./tile";
 
 const one = { w: 1, h: 1 };
 /** The first page of a new Deck: 15 cells. */
@@ -20,7 +20,7 @@ test("a tile is never wider than the screen", () => {
 test("a phone has three columns upright and as many as fit well when it lies down", () => {
   expect(arrange(first, { width: 380, height: 760 }).columns).toBe(3);
   expect(arrange(first, { width: 800, height: 330 }).columns).toBe(5);
-  expect(arrange(first, { width: 380, height: 760 }, 4).columns).toBe(4);
+  expect(arrange(first, { width: 380, height: 760 }, { columns: 4 }).columns).toBe(4);
 });
 
 test("cells never get too low to hit, nor very tall", () => {
@@ -35,11 +35,60 @@ test("a new tile of every kind has a size that it can have", () => {
 });
 
 test("an edge that is pulled past half a cell makes the tile a cell larger", () => {
-  const grid = { columns: 5, w: 100, h: 80, gap: 10 };
+  const grid = { columns: 5, rows: 4, w: 100, h: 80, gap: 10 };
   expect(pulled("button", one, { x: 50, y: 0 }, grid)).toEqual({ w: 1, h: 1 });
   expect(pulled("button", one, { x: 60, y: 130 }, grid)).toEqual({ w: 2, h: 2 });
   expect(pulled("button", { w: 3, h: 2 }, { x: -900, y: 0 }, grid)).toEqual({ w: 1, h: 2 });
   expect(pulled("button", one, { x: 9000, y: 9000 }, grid)).toEqual({ w: 5, h: 8 });
   // Too narrow to read.
   expect(pulled("clock", { w: 2, h: 1 }, { x: -110, y: 0 }, grid)).toBeNull();
+});
+
+test("a tile stays in the cell it was put in, and the rest fill the gaps", () => {
+  const { at, rows } = places([one, { ...one, tall: [2, 4, 1, 1] }, one], 3, "tall");
+  expect(at.map(({ x, y }) => [x, y])).toEqual([[0, 0], [2, 4], [1, 0]]);
+  expect(rows).toBe(5);
+  // Screens that lie down know nothing of it.
+  expect(places([one, { ...one, tall: [2, 4, 1, 1] }], 3, "wide").rows).toBe(1);
+});
+
+test("a place that is gone or taken twice is not kept", () => {
+  const { at } = places([{ ...one, wide: [5, 0, 1, 1] }, { ...one, wide: [1, 0, 1, 1] }, { ...one, wide: [1, 0, 1, 1] }], 3);
+  expect(at.map(({ x, y }) => [x, y])).toEqual([[0, 0], [1, 0], [2, 0]]);
+});
+
+test("a tile that is moved moves nothing but what lies below it", () => {
+  const at = [{ x: 0, y: 0, ...one }, { x: 1, y: 0, ...one }, { x: 0, y: 1, w: 2, h: 1 }];
+  // Into a free cell.
+  expect(settle(at, 0, { x: 2, y: 3, ...one }, 3)).toEqual([{ x: 2, y: 3, ...one }, at[1], at[2]]);
+  // Onto one of its own size: they change places.
+  expect(settle(at, 0, { x: 1, y: 0, ...one }, 3)).toEqual([at[1], at[0], at[2]]);
+  // Onto one that is too large for the place it leaves.
+  const next = settle(at, 0, { x: 0, y: 1, ...one }, 3);
+  expect(next[0]).toEqual({ x: 0, y: 1, ...one });
+  expect(next[1]).toEqual(at[1]);
+  expect(next[2]).toEqual({ x: 1, y: 1, w: 2, h: 1 });
+});
+
+test("there are empty cells to put things in as long as the screen has room", () => {
+  const phone = { width: 380, height: 760 };
+  const grid = arrange([one], phone);
+  expect(grid.rows).toBeGreaterThan(3);
+  expect(grid.rows * (grid.h + grid.gap) - grid.gap).toBeLessThanOrEqual(phone.height);
+  expect(arrange([one], phone, { rows: 9 }).rows).toBe(9);
+  expect(arrange(first, phone, { rows: 2 }).rows).toBe(5);
+});
+
+test("a tile lands in the nearest cell and never hangs over the edge", () => {
+  const grid = { columns: 4, rows: 5, w: 100, h: 80, gap: 10 };
+  expect(landing({ x: 160, y: 50 }, one, grid)).toEqual({ x: 1, y: 1, ...one });
+  expect(landing({ x: 900, y: 900 }, { w: 2, h: 2 }, grid)).toEqual({ x: 2, y: 3, w: 2, h: 2 });
+  expect(landing({ x: -50, y: -50 }, { w: 9, h: 1 }, grid)).toEqual({ x: 0, y: 0, w: 4, h: 1 });
+});
+
+test("a new tile takes a size that fits the cell it was asked for", () => {
+  const taken = [{ x: 2, y: 0, ...one }];
+  expect(sizeAt("mic", { x: 0, y: 0 }, taken, 3)).toEqual({ w: 2, h: 2 });
+  expect(sizeAt("mic", { x: 1, y: 0 }, taken, 3)).toEqual(one);
+  expect(sizeAt("clock", { x: 1, y: 0 }, taken, 3)).toBeNull();
 });

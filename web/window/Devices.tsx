@@ -56,12 +56,12 @@ function Wifi({ overview, t, run }: { overview: Overview; t: T; run: Run }) {
             ))}
           </ul>
         )}
-        {invitation === null && <Problem>{t("noNetwork")}</Problem>}
+        {invitation === null && <Problem close={{ name: t("close"), run: () => setInvitation(undefined) }}>{t("noNetwork")}</Problem>}
         {invitation ? (
           <figure>
+            <IconButton name={t("cancel")} icon={X} onClick={() => { setInvitation(undefined); void run(api.stopInviting()); }} />
             <QrCode size={invitation.size} dots={invitation.dots} label={t("invite")} />
             <figcaption><Hint>{t("scan", { minutes: Math.round(invitation.seconds / 60) })}</Hint><Hint>{t("scanApple")}</Hint></figcaption>
-            <Button onClick={() => { setInvitation(undefined); void run(api.stopInviting()); }}>{t("cancel")}</Button>
           </figure>
         ) : <Actions><Button icon={QrIcon} onClick={() => void invite()}>{t("invite")}</Button></Actions>}
       </>}

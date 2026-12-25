@@ -1,5 +1,6 @@
 //! What Deck knows: its settings, the pairing code on show, and which devices are here.
 
+use crate::batteries::Batteries;
 use crate::hands::Hands;
 use crate::live::Live;
 use crate::lock;
@@ -32,6 +33,7 @@ pub struct Deck {
     seen: Mutex<HashMap<String, Instant>>,
     pub hands: Box<dyn Hands>,
     pub noah: Noah,
+    pub batteries: Batteries,
     pub files: Files,
     pub live: Live,
 }
@@ -66,6 +68,7 @@ impl Deck {
             seen: Mutex::default(),
             hands: Box::new(hands),
             noah,
+            batteries: Batteries::here(),
             files: Box::new(files),
             live: Live::default(),
         }

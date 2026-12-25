@@ -1,15 +1,19 @@
 /** One component for each kind of tile. Each gets only its own part of what the PC tells, so a song that changes
     does not draw the volume again. */
 import { Button, Logo, Meters } from "@noah/ui";
-import { ArrowDown, ArrowUp, BatteryCharging, BatteryMedium, Mic, MicOff, Minus, Music, Pause, Play, Plug, Plus, RotateCcw, SkipBack, SkipForward, Volume2, VolumeX } from "lucide-react";
-import { memo, useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import {
+  ArrowDown, ArrowUp, BatteryCharging, BatteryMedium, Gamepad2, Headphones, Keyboard, Laptop, Mic, MicOff, Minus, Mouse, Music, Pause, Play, Plug, Plus, RotateCcw,
+  SkipBack, SkipForward, Smartphone, Volume2, VolumeX, type LucideIcon,
+} from "lucide-react";
+import { memo, useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
+import { batteries, limitName, list, THIS_PC, used, type Device, type Part, type Plan } from "../choice";
 import { Picture } from "../icons";
-import { span, type Grid, type Size } from "../tile";
+import { span, type Box, type Grid } from "../tile";
 import type { Language } from "../words";
-import { api, type Media as Playing, type Pc, type Plan, type Sound as Level, type State, type Tile } from "./api";
+import { api, type Media as Playing, type Pc, type Sound as Level, type State, type Tile } from "./api";
 import { buzz, kept } from "./kept";
 import { clockText, left, recall, remember, tapped, type Timer as Count } from "./timer";
-import { limitName, resetText } from "./usage";
+import { resetText } from "./usage";
 import type { T } from "./words";
 
 export interface Doing {
@@ -157,59 +161,102 @@ const Media = memo(function Media({ media, tall, t, run }: Common & { media: Pla
 
 const speed = (kilobytes: number) => (kilobytes < 1000 ? `${kilobytes} KB/s` : `${(kilobytes / 1024).toFixed(kilobytes < 10_240 ? 1 : 0)} MB/s`);
 
-const System = memo(function System({ pc, t }: { pc: Pc | null; t: T }) {
+/** The room inside a tile, in pixels. */
+type Inside = { w: number; h: number };
+const SIDES = 30;
+const ENDS = 18;
+interface Figure { key: string; name: string; sign?: ReactNode; percent: number | null; full: boolean; note?: string }
+
+/** Figures with a name, as large as they can be: one fills the tile, many share it. */
+function Figures({ rows, w, h }: Inside & { rows: Figure[] }) {
+  const one = rows.length === 1 ? rows[0] : undefined;
+  if (one && (h >= 56 || w < 150)) {
+    return (
+      <span className="figure" data-full={one.full ? "" : undefined}>
+        <span className="named" data-stacked={w < 96 && h >= 64 ? "" : undefined}>{one.sign}<span>{one.name}</span></span>
+        <strong>{one.percent ?? "–"}%</strong>
+        {h >= 84 && <span className="ui-track"><span style={{ width: `${one.percent ?? 0}%` }} /></span>}
+        {one.note && h >= 108 && <small>{one.note}</small>}
+      </span>
+    );
+  }
+  const { columns, tracks, fits } = list(rows.length, w, h);
   return (
-    <section className="face system">
-      {([["cpu", pc?.cpu], ["memory", pc?.memory]] as const).map(([name, percent]) => (
-        <div key={name} className="part" data-full={(percent ?? 0) >= 90 ? "" : undefined}>
-          <span>{t(name)}</span><b>{percent ?? "–"}%</b>
-          <span className="ui-track"><span style={{ width: `${percent ?? 0}%` }} /></span>
-        </div>
+    <span className="figures" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
+      {rows.slice(0, fits).map((row) => (
+        <span key={row.key} className="part" data-full={row.full ? "" : undefined}>
+          <span className="named">{row.sign}<span>{row.name}</span></span><b>{row.percent ?? "–"}%</b>
+          {tracks && <span className="ui-track"><span style={{ width: `${row.percent ?? 0}%` }} /></span>}
+        </span>
       ))}
-      <p>
-        <span aria-label={t("receive")}><ArrowDown size={15} aria-hidden="true" />{speed(pc?.down ?? 0)}</span>
-        <span aria-label={t("send")}><ArrowUp size={15} aria-hidden="true" />{speed(pc?.up ?? 0)}</span>
-      </p>
+    </span>
+  );
+}
+
+const System = memo(function System({ parts, pc, t, w, h }: Inside & { parts: Part[]; pc: Pc | null; t: T }) {
+  const figures = (["cpu", "gpu", "memory", "disk"] as const).filter((part) => parts.includes(part));
+  const net = parts.includes("net");
+  const rows = figures.map((part) => {
+    const percent = (part === "disk" ? pc?.disk?.used : pc?.[part]) ?? null;
+    const note = part === "disk" && pc?.disk ? t("free", { gigabytes: pc.disk.free }) : undefined;
+    return { key: part, name: t(part), percent, full: (percent ?? 0) >= 90, ...(note && { note }) };
+  });
+  return (
+    <section className="face system" data-alone={rows.length === 0 ? "" : undefined}>
+      {rows.length > 0 && <Figures rows={rows} w={w} h={h - (net ? 26 : 0)} />}
+      {net && (
+        <p>
+          <span aria-label={t("receive")}><ArrowDown size={15} aria-hidden="true" />{speed(pc?.down ?? 0)}</span>
+          <span aria-label={t("send")}><ArrowUp size={15} aria-hidden="true" />{speed(pc?.up ?? 0)}</span>
+        </p>
+      )}
     </section>
   );
 });
 
-const Battery = memo(function Battery({ level, charging, t }: { level: number | null; charging: boolean; t: T }) {
-  const Icon = level === null ? Plug : charging ? BatteryCharging : BatteryMedium;
-  return (
-    <section className="face battery" data-low={level !== null && level <= 20 && !charging ? "" : undefined}>
-      <Icon strokeWidth={1.6} aria-hidden="true" />
-      {level !== null && <strong>{level}%</strong>}
-      <span>{t(level === null ? "plugged" : charging ? "charging" : "battery")}</span>
-    </section>
-  );
+const DEVICE: Record<Device["kind"], LucideIcon> = { laptop: Laptop, phone: Smartphone, mouse: Mouse, keyboard: Keyboard, headset: Headphones, gamepad: Gamepad2, other: BatteryMedium };
+const isLow = ({ level, charging, away }: Device) => level <= 20 && !charging && !away;
+
+const Battery = memo(function Battery({ of, own, devices, t, w, h }: Inside & { of: string[]; own: Pc["battery"]; devices: Device[] | null; t: T }) {
+  const shown = batteries(own, devices ?? [], of, t("thisPc"));
+  const [one] = shown;
+  if (!one) {
+    const pcOnly = of.every((id) => id === THIS_PC);
+    return <section className="face battery"><Plug strokeWidth={1.6} aria-hidden="true" /><span>{t(pcOnly ? "plugged" : devices ? "batteryNone" : "batteryAway")}</span></section>;
+  }
+  if (shown.length === 1) {
+    const Icon = one.charging ? BatteryCharging : DEVICE[one.kind];
+    return (
+      <section className="face battery" data-low={isLow(one) ? "" : undefined} data-away={one.away ? "" : undefined}>
+        <Icon strokeWidth={1.6} aria-hidden="true" />
+        <strong>{one.level}%</strong>
+        <span>{one.away ? t("notHere") : one.charging ? t("charging") : one.name}</span>
+      </section>
+    );
+  }
+  const rows = shown.map((device) => {
+    const Icon = device.charging ? BatteryCharging : DEVICE[device.kind];
+    return { key: device.id, name: device.name, sign: <Icon size={16} strokeWidth={1.8} aria-hidden="true" />, percent: device.level, full: isLow(device) };
+  });
+  return <section className="face"><Figures rows={rows} w={w} h={h} /></section>;
 });
 
 const metersOf = (plan: Plan, language: Language) =>
   plan.limits.map((limit) => ({ name: limitName(limit, language), percent: limit.usedPercent, note: resetText(limit.resetsAt, Date.now(), language) }));
 
-const Usage = memo(function Usage({ plans, t, language }: { plans: Plan[] | null; t: T; language: Language }) {
+const Usage = memo(function Usage({ of, plans, t, language, w, h }: Inside & { of: string[]; plans: Plan[] | null; t: T; language: Language }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const shown = (plans ?? []).filter((plan) => plan.limits.length > 0);
-  if (shown.length === 0) return <section className="face usage"><span>{t("usageNone")}</span></section>;
+  const rows = used(plans ?? [], of, language).map(({ key, plan, name, percent }) => (
+    { key, name, percent, full: percent >= 90, sign: <Logo of={plan.id} name={plan.name} size={16} /> }
+  ));
+  if (rows.length === 0) return <section className="face usage"><span>{t(plans?.length ? "usageGone" : "usageNone")}</span></section>;
   const close = () => { const box = dialog.current; if (box?.close) box.close(); else box?.removeAttribute("open"); };
   const open = () => { const box = dialog.current; if (box?.showModal) box.showModal(); else box?.setAttribute("open", ""); };
   return (
     <>
-      <button type="button" className="face usage" aria-label={`${t("usage")} ${t("more")}`} onClick={open}>
-        {shown.map((plan) => {
-          // The fullest limit stops work first.
-          const percent = Math.max(...plan.limits.map((limit) => limit.usedPercent));
-          return (
-            <span key={plan.id} className="part" data-full={percent >= 90 ? "" : undefined}>
-              <span><Logo of={plan.id} name={plan.name} size={16} />{plan.name.split(" ")[0]}</span><b>{percent}%</b>
-              <span className="ui-track"><span style={{ width: `${percent}%` }} /></span>
-            </span>
-          );
-        })}
-      </button>
+      <button type="button" className="face usage" aria-label={`${t("usage")} ${t("more")}`} onClick={open}><Figures rows={rows} w={w} h={h} /></button>
       <dialog ref={dialog} aria-label={t("usage")} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
-        {shown.map((plan) => (
+        {(plans ?? []).filter((plan) => plan.limits.length > 0).map((plan) => (
           <section key={plan.id}>
             <h2><Logo of={plan.id} name={plan.name} size={22} />{plan.name}</h2>
             <Meters items={metersOf(plan, language)} />
@@ -276,29 +323,29 @@ const Key = memo(function Key({ id, label, icon, run }: Doing & { id: string; la
   return <button type="button" className="key" onClick={() => { buzz(15); run(api.press(id)); }}><Picture name={icon} /><span>{label}</span></button>;
 });
 
-function Content({ tile, state, paged, lying, tall, ...common }: Common & { tile: Tile; state: State; paged: boolean; lying: boolean; tall: boolean }) {
+function Content({ tile, state, paged, lying, tall, w, h, ...common }: Common & Inside & { tile: Tile; state: State; paged: boolean; lying: boolean; tall: boolean }) {
   switch (tile.kind) {
     case "button": return <Key id={tile.id} label={tile.label} icon={tile.icon} run={common.run} fail={common.fail} />;
     case "mic": return <MicKey muted={state.sound?.micMuted ?? null} paged={paged} {...common} />;
     case "volume": return <Volume sound={state.sound} lying={lying} {...common} />;
     case "clock": return <Clock language={common.language} />;
     case "media": return <Media media={state.media} tall={tall} {...common} />;
-    case "system": return <System pc={state.pc} t={common.t} />;
-    case "battery": return <Battery level={state.pc?.battery?.level ?? null} charging={state.pc?.battery?.charging ?? false} t={common.t} />;
-    case "usage": return <Usage plans={state.usage} t={common.t} language={common.language} />;
+    case "system": return <System parts={tile.parts} pc={state.pc} t={common.t} w={w} h={h} />;
+    case "battery": return <Battery of={tile.of} own={state.pc?.battery ?? null} devices={state.batteries} t={common.t} w={w} h={h} />;
+    case "usage": return <Usage of={tile.of} plans={state.usage} t={common.t} language={common.language} w={w} h={h} />;
     case "timer": return <Timer key={tile.minutes} id={tile.id} minutes={tile.minutes} t={common.t} />;
   }
 }
 
 /** A tile at its place. Its size in pixels lets what is in it grow along, on browsers without container units too. */
-export function Place({ tile, at, grid, ...rest }: Common & { tile: Tile; state: State; paged: boolean; at: Size & { x: number; y: number }; grid: Grid }) {
+export function Place({ tile, at, grid, ...rest }: Common & { tile: Tile; state: State; paged: boolean; at: Box; grid: Grid }) {
   const w = Math.floor(span(at.w, grid.w, grid.gap));
   const h = Math.floor(span(at.h, grid.h, grid.gap));
   const style = { gridColumn: `${at.x + 1} / span ${at.w}`, gridRow: `${at.y + 1} / span ${at.h}`, "--w": `${w}px`, "--h": `${h}px` } as CSSProperties;
   // The same cells are low on one device and high on another, so the pixels say how a tile is laid out.
   return (
     <div className="place" style={style} data-flat={h < 120 && w > h * 2 ? "" : undefined} data-narrow={w < 300 ? "" : undefined}>
-      <Content tile={tile} lying={at.w > at.h || w > h * 1.3} tall={at.h > 1 && h >= 180} {...rest} />
+      <Content tile={tile} w={w - SIDES} h={h - ENDS} lying={at.w > at.h || w > h * 1.3} tall={at.h > 1 && h >= 180} {...rest} />
     </div>
   );
 }

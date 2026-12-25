@@ -4,7 +4,7 @@
 use crate::deck::Deck;
 use crate::media::Player;
 use crate::pc::Meter;
-use crate::settings::Show;
+use crate::settings::{Part, Show};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,16 +22,18 @@ pub struct Now {
     pub pc: Value,
     pub media: Value,
     pub usage: Value,
+    pub batteries: Value,
 }
 
 impl Now {
-    pub fn parts(&self) -> [(&'static str, Value); 5] {
+    pub fn parts(&self) -> [(&'static str, Value); 6] {
         [
             ("revision", json!(self.revision)),
             ("sound", self.sound.clone()),
             ("pc", self.pc.clone()),
             ("media", self.media.clone()),
             ("usage", self.usage.clone()),
+            ("batteries", self.batteries.clone()),
         ]
     }
 }
@@ -92,7 +94,7 @@ pub async fn run(deck: Arc<Deck>) {
             *before = now;
             changed
         });
-        if slowly && shows(&deck, |show| matches!(show, Show::Usage)) {
+        if slowly && shows(&deck, |show| matches!(show, Show::Usage { .. })) {
             let deck = deck.clone();
             tokio::spawn(async move { deck.noah.refresh_usage().await });
         }
@@ -113,8 +115,16 @@ fn look(deck: &Deck, meter: &mut Meter, slowly: bool) -> Now {
         now.sound = json!(deck.hands.sound());
     }
     if slowly {
-        if shows(deck, |show| matches!(show, Show::System | Show::Battery)) {
-            now.pc = json!(meter.read());
+        let battery = shows(deck, |show| matches!(show, Show::Battery { .. }));
+        if battery || shows(deck, |show| matches!(show, Show::System { .. })) {
+            let gpu = shows(
+                deck,
+                |show| matches!(show, Show::System { parts } if parts.contains(&Part::Gpu)),
+            );
+            now.pc = json!(meter.read(gpu));
+        }
+        if battery {
+            now.batteries = deck.batteries.read();
         }
         if shows(deck, |show| matches!(show, Show::Media)) {
             now.media = json!(deck.live.player.read());

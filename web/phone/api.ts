@@ -1,17 +1,12 @@
-import type { Kind, Room, Swipe } from "../tile";
+import type { Device, PageOf, Plan, TileOf } from "../choice";
+import type { Room, Swipe } from "../tile";
 import type { Language } from "../words";
 
-interface Place<K extends Kind> { id: string; w: number; h: number; kind: K }
-export type Tile =
-  | (Place<"button"> & { label: string; icon: string })
-  | (Place<"timer"> & { minutes: number })
-  | Place<Exclude<Kind, "button" | "timer">>;
-export interface Page { id: string; tiles: Tile[]; wide?: number; tall?: number }
+export type Tile = TileOf<unknown>;
+export type Page = PageOf<unknown>;
 export interface Layout { revision: number; language: Language; swipe: Swipe; pages: Page[] }
-export interface Limit { scope: string | null; minutes: number | null; usedPercent: number; resetsAt: number | null }
-export interface Plan { id: string; name: string; limits: Limit[] }
 export interface Sound { volume: number | null; soundMuted: boolean; micMuted: boolean | null }
-export interface Pc { cpu: number; memory: number; down: number; up: number; battery: { level: number; charging: boolean } | null }
+export interface Pc { cpu: number; memory: number; gpu: number | null; disk: { used: number; free: number } | null; down: number; up: number; battery: { level: number; charging: boolean } | null }
 export interface Media { title: string; artist: string; playing: boolean; art: string | null }
 /** What the PC tells; a part is null while there is nothing to tell. */
 export interface State {
@@ -21,6 +16,8 @@ export interface State {
   media: Media | null;
   /** From NOAH; null while it is not running. */
   usage: Plan[] | null;
+  /** From the Battery program; null while it is not running. */
+  batteries: Device[] | null;
 }
 
 /** The server said no; `reason` is its word for why. */

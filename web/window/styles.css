@@ -9,35 +9,42 @@ h3 { font-size: 15px; font-weight: 600; }
 
 main > header.row { justify-content: flex-start; gap: 12px; margin-bottom: 12px; }
 .pages { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.pages > button:not(.ui-button) { min-height: 36px; padding: 4px 14px; border: 0; border-radius: var(--round); background: none; color: var(--ink-2); font-weight: 500; cursor: pointer; }
+.pages > button:not(.ui-button) { min-height: 38px; padding: 4px 14px; border: 0; border-radius: var(--round); background: none; color: var(--ink-2); font-weight: 500; cursor: pointer; }
 .pages > button:not(.ui-button):hover { background: var(--hover); }
-.pages > button[aria-current] { background: var(--ink); color: var(--panel); }
 .pages > button:not(.ui-button)[data-over] { outline: 2px solid var(--accent); outline-offset: 2px; }
-.pages > span { margin-left: auto; }
+/* The open page carries what can be done with it. */
+.pages > .open { display: flex; align-items: center; min-height: 38px; padding: 0 4px; border-radius: var(--round); background: var(--ink); color: var(--panel); }
+.open > b { padding: 0 10px; font-weight: 600; }
+.open > button { width: 32px; height: 32px; padding: 0; border: 0; border-radius: calc(var(--round) - 2px); background: none; color: inherit; display: grid; place-items: center; cursor: pointer; }
+.open > button:hover:not(:disabled) { background: color-mix(in srgb, var(--panel) 20%, transparent); } .open > button:disabled { opacity: 0.35; cursor: default; }
+.pages > .ui-button:last-child { margin-left: auto; }
 main > .ui-ask { margin-top: 12px; }
 
 /* The page as it is on the chosen device, only smaller. */
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-top: 12px; color: var(--ink-2); font-size: 14px; }
 .bar > span { display: flex; align-items: center; gap: 6px; }
-.bar > span:last-child { margin-left: auto; }
 .bar select { max-width: 230px; min-height: 36px; padding: 4px 10px; border: 1px solid var(--line); border-radius: var(--round); color: var(--ink); background: var(--field); font: inherit; }
 .bar b { min-width: 2ch; text-align: center; color: var(--ink); font-variant-numeric: tabular-nums; }
 .stage { flex: 1; min-height: 260px; margin-top: 12px; display: grid; place-items: center; overflow: hidden; }
 .device { position: relative; box-sizing: content-box; padding: 12px; border: 2px solid var(--stone-dark); border-radius: 26px; background: var(--panel); overflow: hidden; }
 .device > ul { position: relative; height: 100%; overflow: hidden auto; scrollbar-width: none; }
 .device li { position: absolute; border-radius: var(--soft); }
-.device li[aria-hidden] { border: 1px dashed var(--line); }
-.device li[data-over] { outline: 2px solid var(--accent); outline-offset: 1px; }
-.device li[data-held] { opacity: 0.4; }
+.device ul[data-moving] li:not(.hole) { transition: left 140ms, top 140ms; }
+.hole > button { width: 100%; height: 100%; padding: 0; border: 1px dashed var(--line); border-radius: inherit; background: none; color: var(--ink-2); display: grid; place-items: center; cursor: pointer; }
+.hole > button > svg { opacity: .45; } .hole > button:hover { border-color: var(--stone-dark); background: var(--hover); } .hole > button:is(:hover, :focus-visible) > svg { opacity: 1; }
+.device li[data-held] > .tile { opacity: 0.55; border: 2px dashed var(--accent); } .device li[data-held] > :not(.tile) { display: none; }
 .device li[data-pulled] { z-index: 1; }
-.device li > button {
+.tile {
   width: 100%; height: 100%; padding: 4px; border: 1px solid var(--line); border-radius: inherit; background: var(--field); font-weight: 500; cursor: pointer; overflow: hidden;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
 }
-.device li > button:hover { background: var(--hover); }
-.device li > button[data-kind="mic"] { background: var(--live); border-color: transparent; color: #fff; }
-.device li > button[aria-pressed="true"], .device li[data-pulled] > button { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.device li > button > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(10px, var(--text), 14px); line-height: 1.4; }
+.tile:hover { background: var(--hover); }
+.tile[data-kind="mic"] { background: var(--live); border-color: transparent; color: #fff; }
+.tile[aria-pressed="true"], .device li[data-pulled] > .tile { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.tile > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(10px, var(--text), 14px); line-height: 1.4; }
+/* The way to be rid of a tile, on the tile itself. */
+.bin { position: absolute; top: 3px; left: 3px; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: var(--danger); color: var(--panel); display: grid; place-items: center; cursor: pointer; opacity: 0; }
+.device li:is(:hover, :focus-within, [data-chosen]) > .bin { opacity: 1; } .device li[data-pulled] > .bin, ul[data-moving] .bin { opacity: 0; }
 /* The edges to pull: wider than they look, and over the tile, since the gaps can be narrow. */
 .grip { position: absolute; touch-action: none; }
 .grip::after { content: ""; position: absolute; border-radius: 3px; background: var(--accent); opacity: 0; transition: opacity 120ms; }
@@ -59,8 +66,15 @@ main > .ui-ask { margin-top: 12px; }
 .devices li { display: flex; align-items: center; gap: 12px; }
 .devices li > span:nth-child(2) { flex: 1; }
 .devices small { display: block; font-size: 13.5px; color: var(--ink-2); }
-figure { display: grid; justify-items: start; gap: 10px; }
+figure { position: relative; display: grid; justify-items: start; gap: 10px; }
+figure > .ui-button:first-child { position: absolute; top: 0; right: 0; }
 .version { flex: 1; font-size: 13.5px; color: var(--ink-2); }
+
+.gone { position: fixed; left: 24px; bottom: 20px; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 7px 7px 7px 16px; border-radius: 12px; background: var(--ink); color: var(--panel); }
+.gone > .ui-button { background: none; border-color: transparent; color: inherit; } .gone > .ui-button:hover { background: color-mix(in srgb, var(--panel) 20%, transparent); }
+.picks { display: flex; flex-wrap: wrap; gap: 6px; }
+.picks legend { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 500; margin-bottom: 6px; }
+.picks .ui-button { min-height: 36px; padding: 4px 13px; font-size: 14px; }
 
 .kinds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .kinds legend { font-size: 14px; font-weight: 500; margin-bottom: 4px; }

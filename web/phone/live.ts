@@ -3,9 +3,10 @@ import { api, type State } from "./api";
 
 /** The PC lets itself be heard every two seconds. */
 const QUIET = 6000;
-/** Asked more and more seldom, since every try costs the PC something while nobody listens there. */
+/** Asked more and more seldom: through a cable every try keeps the PC's `adb` busy for two seconds while Deck is
+    not open there, and then nothing else can use the cable. */
 const AGAIN = 1500;
-const SELDOM = 8000;
+const SELDOM = 15_000;
 
 /** `lose` answers whether to try again from here; Deck's own app does that by itself. */
 export function connect(hear: (part: Partial<State>) => void, lose: (error: unknown) => boolean): () => void {
@@ -21,25 +22,26 @@ export function connect(hear: (part: Partial<State>) => void, lose: (error: unkn
     close();
     const mine = new EventSource("/api/live");
     source = mine;
-    const lost = async () => {
-      if (source !== mine) return;
-      close();
-      // An event source does not say why it ended; an ordinary question does.
-      const again = await api.layout().then(() => true, (error: unknown) => !over && lose(error));
-      if (over || source || !again) return;
-      wait(pause, open);
-      pause = Math.min(SELDOM, pause * 1.5);
-    };
+    const lost = () => { if (source === mine) { close(); void ask(); } };
     mine.onmessage = (event: MessageEvent<string>) => {
-      wait(QUIET, () => void lost());
+      wait(QUIET, lost);
       pause = AGAIN;
       hear(JSON.parse(event.data) as Partial<State>);
     };
-    mine.onerror = () => void lost();
-    wait(QUIET, () => void lost());
+    mine.onerror = lost;
+    wait(QUIET, lost);
   };
-  // A phone in a pocket asks nothing of the PC.
-  const turn = () => { if (document.hidden) close(); else open(); };
+  /** An event source does not say why it ended; an ordinary question does. Only one that is answered is worth a new
+      event source, so a PC that is away gets one call at a time. */
+  const ask = async () => {
+    const answered = await api.layout().then(() => true, (error: unknown) => (over || lose(error) ? false : null));
+    if (over || source || document.hidden || answered === null) return;
+    if (answered) { wait(AGAIN, open); return; }
+    wait(pause, () => void ask());
+    pause = Math.min(SELDOM, pause * 2);
+  };
+  // A phone in a pocket asks nothing of the PC. One that is taken out again asks at once.
+  const turn = () => { if (document.hidden) close(); else { pause = AGAIN; open(); } };
   document.addEventListener("visibilitychange", turn);
   open();
   return () => { over = true; close(); document.removeEventListener("visibilitychange", turn); };

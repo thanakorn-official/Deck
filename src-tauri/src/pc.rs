@@ -1,23 +1,38 @@
-//! How busy this PC is, and how full its battery.
+//! How busy this PC is, and how full its battery and its disk.
 
+use crate::gpu::Gpu;
 use serde::Serialize;
 use std::time::Instant;
 use windows::Win32::Foundation::FILETIME;
 use windows::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2};
 use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
+use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows::Win32::System::Threading::GetSystemTimes;
+use windows::core::HSTRING;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Pc {
     /// Percent.
     pub cpu: u8,
     pub memory: u8,
+    /// Percent; None where Windows does not count it, or nobody asks.
+    pub gpu: Option<u8>,
+    pub disk: Option<Disk>,
     /// Kilobytes a second.
     pub down: u32,
     pub up: u32,
     pub battery: Option<Battery>,
+}
+
+/// The disk Windows is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Disk {
+    /// Percent.
+    pub used: u8,
+    /// Gigabytes.
+    pub free: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -30,11 +45,13 @@ pub struct Battery {
 #[derive(Default)]
 pub struct Meter {
     last: Option<(Instant, [u64; 2], [u64; 2])>,
+    gpu: Option<Gpu>,
     now: Pc,
 }
 
 impl Meter {
-    pub fn read(&mut self) -> Pc {
+    /// `gpu` is whether that is shown anywhere: it takes the longest to find out.
+    pub fn read(&mut self, gpu: bool) -> Pc {
         let (at, times, bytes) = (Instant::now(), times(), bytes());
         if let Some((before, old_times, old_bytes)) = self.last {
             let [idle, all] = [0, 1].map(|i| times[i].saturating_sub(old_times[i]));
@@ -47,6 +64,13 @@ impl Meter {
         self.last = Some((at, times, bytes));
         self.now.memory = memory();
         self.now.battery = battery();
+        self.now.disk = disk();
+        if !gpu {
+            self.gpu = None;
+        } else if self.gpu.is_none() {
+            self.gpu = Gpu::open();
+        }
+        self.now.gpu = self.gpu.as_mut().and_then(Gpu::read);
         self.now.clone()
     }
 }
@@ -69,6 +93,26 @@ fn memory() -> u8 {
     // SAFETY: a structure of ours that says how long it is.
     let _ = unsafe { GlobalMemoryStatusEx(&mut status) };
     status.dwMemoryLoad.min(100) as u8
+}
+
+fn disk() -> Option<Disk> {
+    let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+    let (mut free, mut all) = (0_u64, 0_u64);
+    // SAFETY: the text outlives the call, and the numbers are ours.
+    unsafe {
+        GetDiskFreeSpaceExW(
+            &HSTRING::from(drive + r"\"),
+            None,
+            Some(&mut all),
+            Some(&mut free),
+        )
+    }
+    .ok()?;
+    let used = (all.saturating_sub(free) * 100).checked_div(all)?;
+    Some(Disk {
+        used: used.min(100) as u8,
+        free: (free >> 30) as u32,
+    })
 }
 
 fn battery() -> Option<Battery> {
@@ -115,10 +159,13 @@ mod tests {
     #[test]
     fn this_pc_can_be_read_again_and_again() {
         let mut meter = Meter::default();
-        meter.read();
+        meter.read(true);
         std::thread::sleep(std::time::Duration::from_millis(120));
-        let now = meter.read();
+        let now = meter.read(true);
         assert!(now.cpu <= 100 && (1..=100).contains(&now.memory), "{now:?}");
+        assert!(now.disk.is_some_and(|disk| (1..=100).contains(&disk.used)));
+        assert!(now.gpu.is_none_or(|gpu| gpu <= 100));
+        assert_eq!(meter.read(false).gpu, None);
         assert!(now.battery.is_none_or(|battery| battery.level <= 100));
     }
 }
