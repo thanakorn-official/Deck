@@ -69,6 +69,15 @@ const HEADING = 26;
 /** Whether every device has room for a row that a finger can hit, so that none has to be looked for. */
 export const allFit = (count: number, width: number, height: number): boolean => count > 0 && width >= 170 && HEADING + count * ROW <= height;
 
+/** Where a tile of sound offers the other speakers or microphones: in a row of its own with the name of the one in
+    use, as a picture in a corner, or not at all where a finger could not hit it. The slider has to keep its length. */
+export function chooser(kind: "mic" | "volume", width: number, height: number, lying: boolean): "row" | "corner" | null {
+  if (kind === "mic") return width >= 110 && height >= 130 ? "row" : null;
+  if (lying) return height >= 100 && width >= 150 ? "row" : width >= 230 ? "corner" : null;
+  if (width < 80 || height < 130) return null;
+  return width >= 110 && height >= 300 ? "row" : "corner";
+}
+
 export interface List { columns: number; tracks: boolean; fits: number }
 const NARROWEST = 104;
 const HIGH = 38;

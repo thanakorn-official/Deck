@@ -6,7 +6,7 @@ import {
   SkipBack, SkipForward, Smartphone, Speaker, Volume2, VolumeX, type LucideIcon,
 } from "lucide-react";
 import { memo, useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
-import { allFit, batteries, called, limitName, list, THIS_PC, used, type Device, type Part, type Plan, type Sounder, type Way } from "../choice";
+import { allFit, batteries, called, chooser, limitName, list, THIS_PC, used, type Device, type Part, type Plan, type Sounder, type Way } from "../choice";
 import { Picture } from "../icons";
 import { span, type Box, type Grid } from "../tile";
 import type { Language } from "../words";
@@ -24,12 +24,86 @@ export interface Doing {
 type Common = Doing & { t: T; language: Language };
 const STEP = 2;
 
+const SOUNDER: Record<Sounder["shape"], LucideIcon> = { speaker: Speaker, headphones: Headphones, screen: Monitor, mic: Mic };
+
+function useDialog() {
+  const box = useRef<HTMLDialogElement>(null);
+  const close = () => { if (box.current?.close) box.current.close(); else box.current?.removeAttribute("open"); };
+  const open = () => { if (box.current?.showModal) box.current.showModal(); else box.current?.setAttribute("open", ""); };
+  return { box, open, close };
+}
+
+/** Choosing among the speakers or microphones of the PC: the one in use, the rows, and the rows on a sheet. */
+function useSounders(way: Way, devices: Sounder[] | null, t: T, run: Doing["run"]) {
+  const { box, open, close } = useDialog();
+  const [wish, setWish] = useState<string | null>(null);
+  const known = devices?.find((device) => device.current)?.id;
+  useEffect(() => setWish(null), [known]);
+  // If the PC does not follow, what it says counts again.
+  useEffect(() => {
+    if (wish === null) return;
+    const timer = setTimeout(() => setWish(null), 3000);
+    return () => clearTimeout(timer);
+  }, [wish]);
+  const all = devices ?? [];
+  const now = all.find((device) => device.id === (wish ?? known));
+  const choose = (id: string) => {
+    if (id === now?.id) return;
+    buzz(20);
+    setWish(id);
+    run(api.choose(way, id).catch((error: unknown) => { setWish(null); throw error; }));
+  };
+  const rows = (after?: () => void) => (
+    <div className="sounders">
+      {all.map((device) => {
+        const Icon = SOUNDER[device.shape];
+        const { title, from } = called(device.name);
+        return (
+          <button key={device.id} type="button" aria-pressed={device.id === now?.id} onClick={() => { choose(device.id); after?.(); }}>
+            <Icon size={22} strokeWidth={1.8} aria-hidden="true" />
+            <span><strong>{title}</strong>{from && <small>{from}</small>}</span>
+            {device.id === now?.id && <Check size={20} strokeWidth={2.6} aria-hidden="true" />}
+          </button>
+        );
+      })}
+    </div>
+  );
+  const ask = t(way === "input" ? "chooseInput" : "chooseOutput");
+  const sheet = (
+    <dialog ref={box} aria-label={ask} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
+      <h2>{ask}</h2>
+      {rows(close)}
+      <Button onClick={close}>{t("close")}</Button>
+    </dialog>
+  );
+  return { all, now, rows, sheet, open };
+}
+
+/** In a tile that does something else: names the one in use, and a tap brings up the rest. */
+function Chooser({ way, devices, named, t, run }: { way: Way; devices: Sounder[] | null; named: boolean; t: T; run: Doing["run"] }) {
+  const { all, now, sheet, open } = useSounders(way, devices, t, run);
+  if (all.length === 0) return null;
+  const Icon = now ? SOUNDER[now.shape] : way === "input" ? Mic : Speaker;
+  const name = now?.name ?? t("unchosen");
+  return (
+    <>
+      <button type="button" className="key chooser" aria-label={`${t(`${way}Now`)}: ${name}. ${t("change")}`} onClick={open}>
+        <Icon size={19} strokeWidth={1.8} aria-hidden="true" />
+        {named && <strong>{called(name).title}</strong>}
+        <ChevronsUpDown className="more" size={16} aria-hidden="true" />
+      </button>
+      {sheet}
+    </>
+  );
+}
+
 /** Until a phone with several pages lifts the finger, it may still be a swipe and not a press. */
-const MicKey = memo(function MicKey({ muted, t, run, paged }: Common & { muted: boolean | null; paged: boolean }) {
+const MicKey = memo(function MicKey({ muted, devices, t, run, paged, w, h }: Common & Inside & { muted: boolean | null; devices: Sounder[] | null; paged: boolean }) {
   const state = muted === null ? "none" : muted ? "off" : "on";
   const text = muted === null ? t("none") : t(muted ? "muted" : "live");
   const press = () => { buzz(30); run(api.mic()); };
-  return (
+  const choose = devices?.length ? chooser("mic", w, h, false) : null;
+  const key = (
     <button type="button" className="mic" data-state={state} disabled={muted === null} aria-label={muted === null ? text : `${text} ${t(muted ? "toLive" : "toMute")}`}
       onPointerDown={(event) => { if (!paged && event.button === 0) press(); }}
       onClick={(event) => { if (paged || event.detail === 0) press(); }}>
@@ -38,6 +112,7 @@ const MicKey = memo(function MicKey({ muted, t, run, paged }: Common & { muted: 
       {muted !== null && <span>{t(muted ? "toLive" : "toMute")}</span>}
     </button>
   );
+  return choose ? <div className="mic-place">{key}<Chooser way="input" devices={devices} named t={t} run={run} /></div> : key;
 });
 
 /** Sends the newest wish only, one at a time, however fast the finger moves. */
@@ -86,17 +161,20 @@ function Step({ name, icon: Icon, change }: { name: string; icon: typeof Plus; c
   );
 }
 
-const Volume = memo(function Volume({ sound, lying, t, run, fail }: Common & { sound: Level | null; lying: boolean }) {
+const Volume = memo(function Volume({ sound, devices, lying, t, run, fail, w, h }: Common & Inside & { sound: Level | null; devices: Sounder[] | null; lying: boolean }) {
   const [volume, setVolume] = useVolume(sound?.volume ?? null, fail);
   const track = useRef<HTMLDivElement>(null);
   const from = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const silent = sound?.soundMuted ?? false;
+  const place = devices?.length ? chooser("volume", w, h, lying) : null;
+  const choose = place && <Chooser way="output" devices={devices} named={place === "row"} t={t} run={run} />;
+  const less = <Step name={t("down")} icon={Minus} change={() => { if (volume !== null) setVolume(volume - STEP); }} />;
   const at = (event: PointerEvent) => {
     const bar = track.current?.getBoundingClientRect();
     if (bar) setVolume((lying ? (event.clientX - bar.left) / bar.width : (bar.bottom - event.clientY) / bar.height) * 100);
   };
   return (
-    <section className="sound" data-lying={lying ? "" : undefined} aria-label={t("volume")}>
+    <section className="sound" data-lying={lying ? "" : undefined} data-choose={place ?? undefined} aria-label={t("volume")}>
       <Step name={t("up")} icon={Plus} change={() => { if (volume !== null) setVolume(volume + STEP); }} />
       <div className="level">
         <button type="button" aria-label={t(silent ? "sound" : "silence")} disabled={volume === null} onClick={() => { buzz(15); run(api.speakers()); }}>
@@ -122,59 +200,18 @@ const Volume = memo(function Volume({ sound, lying, t, run, fail }: Common & { s
           <div ref={track} data-silent={silent ? "" : undefined}><span style={lying ? { width: `${volume ?? 0}%` } : { height: `${volume ?? 0}%` }} /></div>
         </div>
       </div>
-      <Step name={t("down")} icon={Minus} change={() => { if (volume !== null) setVolume(volume - STEP); }} />
+      {place === "corner" && !lying ? <div className="pair">{less}{choose}</div> : less}
+      {(place === "row" || lying) && choose}
     </section>
   );
 });
 
-const SOUNDER: Record<Sounder["shape"], LucideIcon> = { speaker: Speaker, headphones: Headphones, screen: Monitor, mic: Mic };
-
-function useDialog() {
-  const box = useRef<HTMLDialogElement>(null);
-  const close = () => { if (box.current?.close) box.current.close(); else box.current?.removeAttribute("open"); };
-  const open = () => { if (box.current?.showModal) box.current.showModal(); else box.current?.setAttribute("open", ""); };
-  return { box, open, close };
-}
-
 /** The speakers or microphones of the PC, with the one in use marked. A tile too small for all of them names the one
     in use, and a tap brings up the rest. */
 const Sounding = memo(function Sounding({ way, devices, t, run, w, h }: Common & Inside & { way: Way; devices: Sounder[] | null }) {
-  const { box, open, close } = useDialog();
-  const [wish, setWish] = useState<string | null>(null);
-  const known = devices?.find((device) => device.current)?.id;
-  useEffect(() => setWish(null), [known]);
-  // If the PC does not follow, what it says counts again.
-  useEffect(() => {
-    if (wish === null) return;
-    const timer = setTimeout(() => setWish(null), 3000);
-    return () => clearTimeout(timer);
-  }, [wish]);
-  const all = devices ?? [];
-  const now = all.find((device) => device.id === (wish ?? known));
+  const { all, now, rows, sheet, open } = useSounders(way, devices, t, run);
   const WayIcon = way === "input" ? Mic : Speaker;
   if (all.length === 0) return <section className="face sounding" data-none=""><WayIcon strokeWidth={1.6} aria-hidden="true" /><span>{devices ? t(`${way}None`) : t(way)}</span></section>;
-
-  const choose = (id: string) => {
-    if (id === now?.id) return;
-    buzz(20);
-    setWish(id);
-    run(api.choose(way, id).catch((error: unknown) => { setWish(null); throw error; }));
-  };
-  const rows = (after?: () => void) => (
-    <div className="sounders">
-      {all.map((device) => {
-        const Icon = SOUNDER[device.shape];
-        const { title, from } = called(device.name);
-        return (
-          <button key={device.id} type="button" aria-pressed={device.id === now?.id} onClick={() => { choose(device.id); after?.(); }}>
-            <Icon size={22} strokeWidth={1.8} aria-hidden="true" />
-            <span><strong>{title}</strong>{from && <small>{from}</small>}</span>
-            {device.id === now?.id && <Check size={20} strokeWidth={2.6} aria-hidden="true" />}
-          </button>
-        );
-      })}
-    </div>
-  );
   if (allFit(all.length, w, h)) return <section className="face sounding" data-list="" aria-label={t(way)}><h2>{t(way)}</h2>{rows()}</section>;
 
   const Icon = now ? SOUNDER[now.shape] : WayIcon;
@@ -186,11 +223,7 @@ const Sounding = memo(function Sounding({ way, devices, t, run, w, h }: Common &
         <span>{h >= 72 && <small>{t(`${way}Now`)}</small>}<strong>{title}</strong>{from && <small>{from}</small>}</span>
         {w >= 150 && <ChevronsUpDown className="more" size={20} aria-hidden="true" />}
       </button>
-      <dialog ref={box} aria-label={t(way === "input" ? "chooseInput" : "chooseOutput")} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
-        <h2>{t(way === "input" ? "chooseInput" : "chooseOutput")}</h2>
-        {rows(close)}
-        <Button onClick={close}>{t("close")}</Button>
-      </dialog>
+      {sheet}
     </>
   );
 });
@@ -393,8 +426,8 @@ const Key = memo(function Key({ id, label, icon, run }: Doing & { id: string; la
 function Content({ tile, state, paged, lying, tall, w, h, ...common }: Common & Inside & { tile: Tile; state: State; paged: boolean; lying: boolean; tall: boolean }) {
   switch (tile.kind) {
     case "button": return <Key id={tile.id} label={tile.label} icon={tile.icon} run={common.run} fail={common.fail} />;
-    case "mic": return <MicKey muted={state.sound?.micMuted ?? null} paged={paged} {...common} />;
-    case "volume": return <Volume sound={state.sound} lying={lying} {...common} />;
+    case "mic": return <MicKey muted={state.sound?.micMuted ?? null} devices={state.devices?.input ?? null} w={w} h={h} paged={paged} {...common} />;
+    case "volume": return <Volume sound={state.sound} devices={state.devices?.output ?? null} w={w} h={h} lying={lying} {...common} />;
     case "output":
     case "input": return <Sounding way={tile.kind} devices={state.devices?.[tile.kind] ?? null} w={w} h={h} {...common} />;
     case "clock": return <Clock language={common.language} />;

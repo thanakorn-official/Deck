@@ -56,6 +56,20 @@
 [data-lying] .slider span::before { top: -8px; right: -12px; }
 .slider [data-silent] span, .slider [data-silent] span::before { background: var(--stone-dark); }
 
+/* Which speaker or microphone, below what it is for, or beside it where the tile lies */
+.key.chooser { flex: none; min-width: 0; height: 46px; padding: 0 10px; flex-direction: row; gap: 7px; }
+.chooser svg { flex: none; } .chooser .more { color: var(--ink-2); }
+.chooser strong { min-width: 0; font-size: 14px; font-weight: 600; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mic-place { --h-key: calc(var(--h) - 56px); display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 10px; }
+.mic-place > .mic > svg { width: min(calc(var(--w) * 0.44), calc(var(--h-key) * 0.38)); }
+.pair { flex: 0 0 18%; min-height: 40px; display: flex; gap: 8px; } .pair > .key { flex: 1; min-width: 0; height: auto; padding: 0; gap: 2px; }
+/* The keys and the slider lie above the row; without room for one the picture stands at the end. */
+.sound[data-lying][data-choose="row"] { display: grid; grid-template: minmax(0, 1fr) 46px / 18% minmax(0, 1fr) 18%; }
+[data-lying][data-choose="row"] > .step { grid-area: 1 / 3; } [data-lying][data-choose="row"] > .level { grid-area: 1 / 2; } [data-lying][data-choose="row"] > .level + .step { grid-area: 1 / 1; }
+[data-lying][data-choose="row"] > .chooser { grid-area: 2 / 1 / auto / -1; }
+[data-lying][data-choose="corner"] > .step { flex-basis: 13%; }
+[data-lying][data-choose="corner"] > .chooser { order: -1; height: auto; width: 54px; padding: 0; gap: 2px; }
+
 .face { padding: 8px 14px; display: flex; flex-direction: column; justify-content: center; gap: min(10px, calc(var(--h) * 0.06)); overflow: hidden; }
 .face strong { font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
 /* The speakers or microphones of the PC. What is chosen is written on ink, as everywhere in NOAH. */

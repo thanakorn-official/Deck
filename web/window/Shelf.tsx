@@ -10,7 +10,8 @@ import type { T } from "./i18n";
 import { fresh, PICTURE, READY, ready } from "./kinds";
 
 const SHOWS = ["clock", "media", "system", "battery", "usage", "timer"] as const satisfies readonly Kind[];
-const DOES = ["mic", "volume", "output", "input", "button"] as const satisfies readonly Kind[];
+// The tiles that only choose a speaker or microphone stay where they were put; the volume and the switch do it now.
+const DOES = ["mic", "volume", "button"] as const satisfies readonly Kind[];
 
 export function Shelf({ spot, t, lift, take }: {
   /** The empty cell that was pressed: what is pressed here goes there. */

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { allFit, called, batteries, limitKey, limitName, list, used, type Device, type Plan } from "./choice";
+import { allFit, called, chooser, batteries, limitKey, limitName, list, used, type Device, type Plan } from "./choice";
 
 const limit = (usedPercent: number, minutes: number | null = 300, scope: string | null = null) => ({ usedPercent, minutes, scope, resetsAt: null });
 const claude: Plan = { id: "claude", name: "Claude Code", limits: [limit(20), limit(60, 10080)] };
@@ -29,6 +29,19 @@ test("batteries are this PC's own and those that Battery knows", () => {
   expect(ids(["*"], null)).toEqual(["m"]);
   expect(ids(["old"])).toEqual(["old"]);
   expect(ids(["pc"])).toEqual(["pc"]);
+});
+
+test("the volume and the microphone have a place to choose the device where a finger can hit it", () => {
+  expect(chooser("mic", 250, 230, false)).toBe("row");
+  expect(chooser("mic", 80, 90, false)).toBeNull();
+  // High enough: a row of its own. Else beside the key below, so that the slider keeps its length.
+  expect(chooser("volume", 180, 440, false)).toBe("row");
+  expect(chooser("volume", 87, 214, false)).toBe("corner");
+  expect(chooser("volume", 60, 214, false)).toBeNull();
+  expect(chooser("volume", 340, 121, true)).toBe("row");
+  expect(chooser("volume", 213, 121, true)).toBe("row");
+  expect(chooser("volume", 440, 76, true)).toBe("corner");
+  expect(chooser("volume", 190, 76, true)).toBeNull();
 });
 
 test("rows get narrower before they lose their bars, and only then are some left out", () => {

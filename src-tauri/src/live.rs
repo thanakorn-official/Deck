@@ -121,7 +121,10 @@ fn look(deck: &Deck, meter: &mut Meter, slowly: bool, woken: bool) -> Now {
         let past = deck.settings().past_mic;
         now.sound = json!(deck.hands.sound(past.as_deref()));
     }
-    if (slowly || woken) && shows(deck, |show| matches!(show, Show::Output | Show::Input)) {
+    // The volume and the switch of the microphone offer the other devices as well.
+    let sounds =
+        |show: &Show| matches!(show, Show::Mic | Show::Volume | Show::Output | Show::Input);
+    if (slowly || woken) && shows(deck, sounds) {
         now.devices = json!(deck.hands.devices());
     }
     if slowly {
