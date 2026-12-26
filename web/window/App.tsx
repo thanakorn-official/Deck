@@ -39,14 +39,14 @@ function Settings({ overview, self, t, run }: { overview: Overview; self: SelfUp
       <Switch label={t("keepRunning")} on={overview.keepRunning} onChange={(keepRunning) => change({ keepRunning })} />
       <Switch label={t("startWithWindows")} on={overview.startWithWindows} onChange={(on) => void run(api.setStartWithWindows(on))} />
       <Switch label={t("autoUpdate")} on={overview.autoUpdate} onChange={(autoUpdate) => change({ autoUpdate })} />
+      <Choice label={t("language")} value={language} options={[["th", "ไทย"], ["en", "English"]]} onPick={(language) => change({ language })} />
       <footer className="row">
         <span className="version" role="status">{t("version", { version: overview.version })} {selfText(self, t)}</span>
         {self.step === "available" || self.step === "ready"
           ? <Button kind="primary" onClick={() => void api.installUpdate()}>{t("update", { version: self.version })}</Button>
           : <Button disabled={self.step === "checking" || self.step === "downloading"} onClick={() => void api.checkUpdate()}>{t("check")}</Button>}
-        <Button aria-label={t("language")} onClick={() => change({ language: language === "th" ? "en" : "th" })}>{language === "th" ? "EN" : "ไทย"}</Button>
       </footer>
-      <About of="deck" name="NOAH Deck" version={overview.version} language={language} licence={licence} parts={parts} />
+      <About of="deck" name="Deck" language={language} licence={licence} parts={parts} />
     </section>
   );
 }

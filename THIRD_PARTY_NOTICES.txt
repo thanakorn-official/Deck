@@ -1747,7 +1747,7 @@ License: ISC
 Source: https://lucide.dev
 LICENSE: text 206
 
---- @noah/ui 0.6.0
+--- @noah/ui 0.7.0
 License: MIT
 LICENSE: text 207
 NOTICE.txt: text 208

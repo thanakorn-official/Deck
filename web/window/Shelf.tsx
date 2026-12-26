@@ -29,9 +29,9 @@ export function Shelf({ spot, t, lift, take }: {
   return (
     <div className="shelf">
       <Hint role="status">{t(spot ? "shelfSpot" : "shelfHint")}</Hint>
-      <section><h3>{t("shelfShows")}</h3><div className="cards">{SHOWS.map(kind)}</div></section>
+      <section><h2>{t("shelfShows")}</h2><div className="cards">{SHOWS.map(kind)}</div></section>
       <section>
-        <h3>{t("shelfDoes")}</h3>
+        <h2>{t("shelfDoes")}</h2>
         <div className="cards">
           {DOES.map(kind)}
           {READY.map((one) => card(one.icon, t(`ready.${one.icon}`), undefined, () => ready(one, t, crypto.randomUUID()), <Picture name={one.icon} size={18} />, "button"))}

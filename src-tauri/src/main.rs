@@ -637,6 +637,7 @@ fn show_window(app: &AppHandle) {
                 .title("Deck")
                 .inner_size(1040.0, 760.0)
                 .min_inner_size(760.0, 520.0)
+                .zoom_hotkeys_enabled(true)
                 .center()
                 // Without this, Windows takes the tiles that are dragged inside the page.
                 .disable_drag_drop_handler()

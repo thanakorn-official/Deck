@@ -9,7 +9,7 @@
   --violet: light-dark(#6130b1, #7e6ef2);
   --magenta: light-dark(#bf2f77, #d76797);
   --gold: light-dark(#a17924, #a77f2b);
-  --fine: light-dark(#2f8f5b, #4fb27c);
+  --fine: light-dark(#28804f, #4fb27c);
   --mind: light-dark(#c47a00, #e3b93c);
 }
 .place { min-width: 0; min-height: 0; display: grid; }
@@ -114,7 +114,9 @@ button.sounding { transition: background 80ms; } button.sounding:active { backgr
 
 /* Figures: rows of a name, a percentage and a bar; one alone is written large. */
 .figures { width: 100%; display: grid; align-content: space-evenly; gap: 4px 16px; flex: 1; min-height: 0; }
-.part { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: center; gap: 2px 8px; font-size: clamp(13.5px, calc(var(--h) * 0.055), 19px); line-height: 1.3; text-align: left; }
+.part { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: center; gap: 2px 8px; font-size: clamp(13.5px, min(calc(var(--h) * 0.075), calc(var(--w) * 0.07)), 26px); line-height: 1.3; text-align: left; }
+/* Few rows are read from further away; many need the room. */
+.figures:has(> :nth-child(5)) .part { font-size: clamp(13.5px, calc(var(--h) * 0.055), 19px); }
 .named { min-width: 0; display: flex; align-items: center; gap: 6px; } .named > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .named > svg { flex: none; }
 /* A bar lies on a pale track of its own colour. Old Safari knows no color-mix, so the track is the bar again, thinned. */
 :is(.face, .level) { --bar: var(--sky-blue); }

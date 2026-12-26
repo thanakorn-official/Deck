@@ -2,10 +2,10 @@ import { translator } from "../words";
 import type { Problem } from "./api";
 
 const th = {
-  panel: "แผง", pages: "หน้าของแผง", page: "หน้า {number}", add: "เพิ่ม", things: "ของ", shelfHint: "ลากไปวางบนแผง ลากของออกมาที่นี่เพื่อลบ", shelfSpot: "กดของที่จะวางในช่องที่เลือกไว้", shelfShows: "ดูข้อมูล", shelfDoes: "สั่งงาน", ownButton: "ปุ่มของฉัน", binHere: "วางตรงนี้เพื่อลบออกจากแผง", pageKeys: "ลากเพื่อเรียงหน้า หรือกด Shift กับลูกศร",
+  panel: "แผง", pages: "หน้าของแผง", page: "หน้า {number}", add: "เพิ่ม", things: "วิดเจ็ต", shelfHint: "ลากไปวางบนแผง หรือกดเพื่อเพิ่ม ลากกลับมาที่นี่เพื่อลบ", shelfSpot: "กดวิดเจ็ตที่จะวางในช่องที่เลือกไว้", shelfShows: "ดูข้อมูล", shelfDoes: "สั่งงาน", ownButton: "ปุ่มของฉัน", binHere: "วางตรงนี้เพื่อลบออกจากแผง", pageKeys: "ลากเพื่อเรียงหน้า หรือกด Shift กับลูกศร",
   "ready.prev": "เพลงก่อน", "ready.play": "เล่น/หยุด", "ready.next": "เพลงถัดไป", "ready.camera": "แคปหน้าจอ", "ready.desktop": "ย่อทุกหน้าต่าง", "ready.lock": "ล็อกคอม",
   figures: "ตัวเลขบนแผงนี้เป็นตัวอย่าง", someMouse: "เมาส์", someHeadset: "หูฟัง", someSong: "ชื่อเพลง",
-  addPage: "เพิ่มหน้า", removePage: "ลบหน้านี้", removePageSure: "หน้านี้มีของอยู่ {count} อย่าง ลบแล้วเอากลับมาไม่ได้",
+  addPage: "เพิ่มหน้า", removePage: "ลบหน้านี้", removePageSure: "หน้านี้มีวิดเจ็ตอยู่ {count} ชิ้น ลบแล้วเอากลับมาไม่ได้",
   swipe: "ปัดไปทางไหนเพื่อไปหน้าถัดไป", "swipe.left": "ซ้าย", "swipe.right": "ขวา", "swipe.up": "ขึ้น", "swipe.down": "ลง",
   shows: "แสดงอะไร", sizeOf: "กว้าง {w} สูง {h}", sizeHint: "ใช้คีย์บอร์ดก็ได้: ลูกศรย้ายช่อง Shift กับลูกศรปรับขนาด และ Delete ลบ", screen: "จอที่ดู", phone: "มือถือ", tablet: "แท็บเล็ต", columns: "คอลัมน์", fewer: "ลดคอลัมน์", more: "เพิ่มคอลัมน์", rows: "แถว", fewerRows: "ลดแถว", moreRows: "เพิ่มแถว", auto: "จัดให้เอง", autoHint: "ให้แต่ละเครื่องจัดหน้านี้เองอีกครั้ง ตำแหน่งที่วางไว้บนจอแนวนี้จะหายไป", addHere: "เพิ่มที่คอลัมน์ {column} แถว {row}", addHereShort: "เพิ่มตรงนี้", noScreen: "ยังไม่มีเครื่องไหนเปิดแผง ขนาดจอนี้เป็นตัวอย่าง", onPage: "อยู่หน้า", minutes: "นาที",
   "kind.button": "ปุ่ม", "kind.mic": "ไมค์", "kind.volume": "เสียง", "kind.output": "เลือกลำโพง", "kind.input": "เลือกไมค์", "kind.clock": "นาฬิกา", "kind.media": "เพลง", "kind.system": "การทำงานของคอม", "kind.battery": "แบตเตอรี่", "kind.usage": "โควตา AI", "kind.timer": "จับเวลา",
@@ -18,7 +18,7 @@ const th = {
   thisPc: "คอมเครื่องนี้", whichBattery: "แบตของอะไร", everyBattery: "ทุกอย่างที่ต่ออยู่", lostBattery: "เครื่องที่ไม่ได้ต่ออยู่", batteryAway: "ติดตั้งและเปิดโปรแกรม Battery ไว้ แล้วจะเลือกเมาส์ หูฟัง และมือถือได้",
   whichPlans: "AI เจ้าไหน", everyPlan: "ทุกเจ้า", fullest: "อันที่ใช้มากสุด", usageNone: "กำลังถามโควตาจาก NOAH หรือยังไม่ได้เชื่อม AI ไว้", usageAway: "เปิด NOAH ก่อน แล้วจะเลือก AI และโควตาได้",
   devices: "อุปกรณ์", settings: "ตั้งค่า",
-  usb: "ผ่านสาย USB", usbNone: "เสียบมือถือหรือแท็บเล็ต Android ที่เปิด USB debugging ไว้ แล้วจะขึ้นตรงนี้",
+  usb: "ผ่านสาย USB", usbNone: "เสียบมือถือหรือแท็บเล็ต Android ที่เปิด USB debugging ไว้ แล้วจะขึ้นตรงนี้", usbHow: "ถ้ายังไม่เคยเปิด: ในมือถือไปที่ ตั้งค่า > เกี่ยวกับโทรศัพท์ แตะ หมายเลขบิลด์ 7 ครั้ง แล้วเปิด USB debugging ใน ตัวเลือกสำหรับนักพัฒนา ถ้าไม่อยากตั้งค่านี้ ใช้ Wi-Fi ด้านล่างแทนได้",
   adbNone: "ไม่เจอ adb ในคอมนี้ จึงใช้ผ่านสายไม่ได้ โหลด SDK Platform-Tools ของ Google แล้วแตกไว้ที่ C:\\platform-tools และเปิด Deck ใหม่",
   linked: "ต่ออยู่", linking: "กำลังต่อ", unauthorized: "กดอนุญาต USB debugging บนหน้าจอเครื่องนั้น",
   away: "ไม่ตอบสนอง ลองถอดสายแล้วเสียบใหม่", off: "ไม่ใช้เป็นแผงปุ่ม", openPage: "เปิดแผงบนเครื่องนี้", opening: "กำลังเปิด", openBrowser: "ใช้เบราว์เซอร์แทน",
@@ -43,10 +43,10 @@ const th = {
 };
 export type Key = keyof typeof th;
 const en: Record<Key, string> = {
-  panel: "Panel", pages: "Pages of the panel", page: "Page {number}", add: "Add", things: "Things", shelfHint: "Drag onto the panel. Drag back here to remove.", shelfSpot: "Press what goes into the cell you chose.", shelfShows: "To look at", shelfDoes: "To press", ownButton: "My own button", binHere: "Drop here to remove it from the panel", pageKeys: "Drag to reorder the pages, or press Shift with an arrow key",
+  panel: "Panel", pages: "Pages of the panel", page: "Page {number}", add: "Add", things: "Widgets", shelfHint: "Drag onto the panel, or press to add. Drag back here to remove.", shelfSpot: "Press what goes into the cell you chose.", shelfShows: "To look at", shelfDoes: "To press", ownButton: "My own button", binHere: "Drop here to remove it from the panel", pageKeys: "Drag to reorder the pages, or press Shift with an arrow key",
   "ready.prev": "Previous track", "ready.play": "Play/pause", "ready.next": "Next track", "ready.camera": "Screenshot", "ready.desktop": "Show the desktop", "ready.lock": "Lock the PC",
   figures: "The figures on this panel are examples.", someMouse: "Mouse", someHeadset: "Headset", someSong: "Title of a song",
-  addPage: "Add a page", removePage: "Remove this page", removePageSure: "There are {count} things on this page. They cannot be brought back.",
+  addPage: "Add a page", removePage: "Remove this page", removePageSure: "There are {count} widgets on this page. They cannot be brought back.",
   swipe: "Swipe this way for the next page", "swipe.left": "Left", "swipe.right": "Right", "swipe.up": "Up", "swipe.down": "Down",
   shows: "What it shows", sizeOf: "{w} wide, {h} high", sizeHint: "The keyboard works too: arrow keys move it, Shift with an arrow key resizes it, Delete removes it.", screen: "Shown as on", phone: "Phone", tablet: "Tablet", columns: "Columns", fewer: "Fewer columns", more: "More columns", rows: "Rows", fewerRows: "Fewer rows", moreRows: "More rows", auto: "Arrange for me", autoHint: "Lets each device lay out this page by itself again. The places you chose for screens held this way are lost.", addHere: "Add in column {column}, row {row}", addHereShort: "Add here", noScreen: "No device has opened the panel yet. This screen is an example.", onPage: "On page", minutes: "Minutes",
   "kind.button": "Button", "kind.mic": "Microphone", "kind.volume": "Sound", "kind.output": "Choose the speaker", "kind.input": "Choose the microphone", "kind.clock": "Clock", "kind.media": "Music", "kind.system": "How busy the PC is", "kind.battery": "Batteries", "kind.usage": "AI limits", "kind.timer": "Timer",
@@ -59,7 +59,7 @@ const en: Record<Key, string> = {
   thisPc: "This PC", whichBattery: "Whose battery", everyBattery: "Everything connected", lostBattery: "A device that is away", batteryAway: "Install and open the Battery program to choose a mouse, a headset or a phone.",
   whichPlans: "Which AI", everyPlan: "All of them", fullest: "The fullest", usageNone: "NOAH is asking, or no AI is connected in it yet.", usageAway: "Open NOAH first, and the AI plans can be chosen here.",
   devices: "Devices", settings: "Settings",
-  usb: "Over USB", usbNone: "Plug in an Android phone or tablet with USB debugging on, and it shows up here.",
+  usb: "Over USB", usbNone: "Plug in an Android phone or tablet with USB debugging on, and it shows up here.", usbHow: "If it was never on: on the phone, open Settings > About phone, tap Build number 7 times, then turn on USB debugging in Developer options. To skip that, use Wi-Fi below.",
   adbNone: "There is no adb on this PC, so USB does not work. Get Google's SDK Platform-Tools, unpack them to C:\\platform-tools and open Deck again.",
   linked: "Connected", linking: "Connecting", unauthorized: "Allow USB debugging on its screen",
   away: "No answer. Unplug it and plug it in again.", off: "Not used as a panel", openPage: "Open the panel there", opening: "Opening", openBrowser: "Use the browser",
@@ -87,5 +87,5 @@ export type T = ReturnType<typeof words>;
 
 export const problems: Record<"th" | "en", Record<Problem, string>> = {
   th: { disk: "บันทึกไม่ได้ เช็กพื้นที่ว่างในเครื่อง", button: "ยังไม่ครบ ปุ่มต้องมีชื่อและสิ่งที่ให้ทำ ส่วนจับเวลาตั้งได้ 1 ถึง 600 นาที", full: "เต็มแล้ว หนึ่งหน้ามีได้ 30 อย่าง และมีได้ 12 หน้า", install: "ลงแอปไม่ได้ ปลดล็อกหน้าจอ กดอนุญาตถ้าเครื่องถาม (OPPO และ Xiaomi ต้องเปิด \"ติดตั้งผ่าน USB\" ในตัวเลือกนักพัฒนา) หรือใช้เบราว์เซอร์แทน", device: "เปิดแผงบนเครื่องนั้นไม่ได้ ปลดล็อกหน้าจอแล้วลองใหม่" },
-  en: { disk: "Could not save. Check your free disk space.", button: "Not complete. A button needs a name and something to do, a timer 1 to 600 minutes.", full: "Full. A page holds 30 things, and there can be 12 pages.", install: "The app was not installed. Unlock the screen and allow it if the device asks (on OPPO and Xiaomi turn on \"Install via USB\" in the developer options), or use the browser.", device: "The panel did not open there. Unlock its screen and try again." },
+  en: { disk: "Could not save. Check your free disk space.", button: "Not complete. A button needs a name and something to do, a timer 1 to 600 minutes.", full: "Full. A page holds 30 widgets, and there can be 12 pages.", install: "The app was not installed. Unlock the screen and allow it if the device asks (on OPPO and Xiaomi turn on \"Install via USB\" in the developer options), or use the browser.", device: "The panel did not open there. Unlock its screen and try again." },
 };

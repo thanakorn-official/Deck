@@ -76,7 +76,7 @@ export function Devices({ overview, t, run }: { overview: Overview; t: T; run: R
       {overview.portTaken && <Problem>{t("portTaken", { port: overview.port })}</Problem>}
       <section>
         <h3>{t("usb")}</h3>
-        {!overview.adb ? <Hint>{t("adbNone")}</Hint> : overview.usb.length === 0 ? <Hint>{t("usbNone")}</Hint> : overview.usb.map((device) => {
+        {!overview.adb ? <Hint>{t("adbNone")}</Hint> : overview.usb.length === 0 ? <><Hint>{t("usbNone")}</Hint><Hint>{t("usbHow")}</Hint></> : overview.usb.map((device) => {
           const on = !overview.usbOff.includes(device.serial);
           return (
             <div key={device.serial} className="usb">
