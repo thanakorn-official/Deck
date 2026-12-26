@@ -1,5 +1,5 @@
 /** The panel on a phone or tablet: the pages made on the PC, one swipe apart. */
-import { IconButton, Moai } from "@noah/ui";
+import { IconButton, Mark, Moai } from "@noah/ui";
 import { Coffee, Maximize, SunMoon } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { arrange, isWide, places, type Room, type Swipe } from "../tile";
@@ -192,7 +192,7 @@ export function Phone() {
   return (
     <>
       <header>
-        <Moai of="deck" size={30} />
+        <Mark of="deck" size={30} />
         {pages.length > 1 && (
           <nav>{pages.map(({ id }, index) => <button key={id} type="button" aria-label={t("page", { number: index + 1 })} aria-current={index === at ? "page" : undefined} onClick={() => turn(index)} />)}</nav>
         )}

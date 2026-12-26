@@ -1,5 +1,5 @@
 /** The window on the PC: the panel as the phones show it, and beside it what can go on it, the devices and the settings. */
-import { Button, Choice, Credit, IconButton, Moai, Panel, Problem as Wrong, Switch } from "@noah/ui";
+import { About, Button, Choice, IconButton, Mark, Panel, Problem as Wrong, Switch } from "@noah/ui";
 import { Blocks, Settings2, Smartphone, Trash2, Undo2, X, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { joined, landing, settle, sizeAt, SIZES, type Box, type Lying, type Spot } from "../tile";
@@ -13,6 +13,9 @@ import { isWhole, nameOf } from "./kinds";
 import { Pages } from "./Pages";
 import { pin, Sheet, type Draft, type Lie } from "./Sheet";
 import { Shelf } from "./Shelf";
+import licence from "../../LICENSE?raw";
+
+const parts = () => import("../../THIRD_PARTY_NOTICES.txt?raw").then((file) => file.default);
 
 const LOOK_EVERY = 2000;
 const SWIPES = ["left", "right", "up", "down"] as const;
@@ -43,7 +46,7 @@ function Settings({ overview, self, t, run }: { overview: Overview; self: SelfUp
           : <Button disabled={self.step === "checking" || self.step === "downloading"} onClick={() => void api.checkUpdate()}>{t("check")}</Button>}
         <Button aria-label={t("language")} onClick={() => change({ language: language === "th" ? "en" : "th" })}>{language === "th" ? "EN" : "ไทย"}</Button>
       </footer>
-      <Credit />
+      <About of="deck" name="NOAH Deck" version={overview.version} language={language} licence={licence} parts={parts} />
     </section>
   );
 }
@@ -149,7 +152,7 @@ export function App() {
   return (
     <div className="app" data-carrying={drag.held ? "" : undefined}>
       <main>
-        <header className="top"><Moai of="deck" size={44} /><h1>Deck</h1><Pages pages={overview.pages} page={page} drag={drag} t={t} run={run} show={show} /></header>
+        <header className="top"><Mark of="deck" size={44} /><h1>Deck</h1><Pages pages={overview.pages} page={page} drag={drag} t={t} run={run} show={show} /></header>
         <Sheet key={page.id} overview={overview} page={page} chosen={editing?.tile.id} state={example(page, known, t)} t={t} run={run} remove={(tile) => void remove(tile)} lies={lies} drag={drag} board={board} draft={draft}
           choose={(tile) => { setSpot(null); setEditing({ tile }); }} spot={spot} aim={(cell) => { setEditing(null); setSide("things"); setSpot(spot?.x === cell.x && spot.y === cell.y ? null : cell); }} />
         {gone && (
