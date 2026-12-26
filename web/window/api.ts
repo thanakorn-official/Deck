@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { Device, PageOf, Plan, TileOf } from "../choice";
+import type { Device, PageOf, Plan, Sounders, TileOf } from "../choice";
 import type { Box, Room, Swipe } from "../tile";
 import type { Language } from "../words";
 
@@ -54,7 +54,7 @@ export const api = {
       device lays the page out again by itself. */
   shapePage: (id: string, wide: boolean, columns: number | null, rows: number | null, tiles: (Box & { id: string })[] | null) => invoke<void>("shape_page", { id, wide, columns, rows, tiles }),
   /** What a tile can show; null where the program that knows does not run. */
-  choices: () => invoke<{ usage: Plan[] | null; batteries: Device[] | null }>("choices"),
+  choices: () => invoke<{ usage: Plan[] | null; batteries: Device[] | null; devices: Sounders }>("choices"),
   setSwipe: (swipe: Swipe) => invoke<void>("set_swipe", { swipe }),
   tryAction: (action: Action) => invoke<void>("try_action", { action }),
   chooseFile: () => invoke<string | null>("choose_file"),

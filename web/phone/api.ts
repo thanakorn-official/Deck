@@ -1,4 +1,4 @@
-import type { Device, PageOf, Plan, TileOf } from "../choice";
+import type { Device, PageOf, Plan, Sounders, TileOf, Way } from "../choice";
 import type { Room, Swipe } from "../tile";
 import type { Language } from "../words";
 
@@ -12,6 +12,8 @@ export interface Media { title: string; artist: string; playing: boolean; art: s
 export interface State {
   revision: number;
   sound: Sound | null;
+  /** The speakers and microphones that can be used now. */
+  devices: Sounders | null;
   pc: Pc | null;
   media: Media | null;
   /** From NOAH; null while it is not running. */
@@ -45,6 +47,7 @@ export const api = {
   mic: () => ask("mic", {}),
   speakers: () => ask("speakers", {}),
   volume: (percent: number) => ask("volume", { percent }),
+  choose: (way: Way, id: string) => ask("device", { way, id }),
   media: (track: "previous" | "play" | "next") => ask("media", { track }),
   screen: (id: string, room: Room) => ask("screen", { id, name: deviceName(navigator.userAgent, navigator.maxTouchPoints), ...room }),
   pair: (code: string, name: string) => ask("pair", { code, name }),

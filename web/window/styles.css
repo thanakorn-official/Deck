@@ -27,8 +27,8 @@ h3 { font-size: 15px; font-weight: 600; }
 .map { width: 24px; height: 34px; padding: 2px; border-radius: 5px; background: var(--sky); }
 .map rect { fill: var(--stone-dark); }
 :is(.map rect, .chip)[data-kind] { --hue: var(--stone-dark); }
-:is(.map rect, .chip):is([data-kind="mic"], [data-kind="battery"]) { --hue: var(--fine); }
-:is(.map rect, .chip):is([data-kind="volume"], [data-kind="system"]) { --hue: var(--sky-blue); }
+:is(.map rect, .chip):is([data-kind="mic"], [data-kind="input"], [data-kind="battery"]) { --hue: var(--fine); }
+:is(.map rect, .chip):is([data-kind="volume"], [data-kind="output"], [data-kind="system"]) { --hue: var(--sky-blue); }
 :is(.map rect, .chip)[data-kind="media"] { --hue: var(--magenta); }
 :is(.map rect, .chip)[data-kind="usage"] { --hue: var(--violet); }
 :is(.map rect, .chip)[data-kind="timer"] { --hue: var(--gold); }

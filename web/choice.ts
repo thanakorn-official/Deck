@@ -55,6 +55,20 @@ export function batteries(own: { level: number; charging: boolean } | null, devi
   return of.includes(EVERY_BATTERY) ? all.filter((device) => !device.away) : all.filter((device) => of.includes(device.id));
 }
 
+/** A speaker or microphone of the PC. */
+export interface Sounder { id: string; name: string; shape: "speaker" | "headphones" | "screen" | "mic"; current: boolean }
+export interface Sounders { output: Sounder[]; input: Sounder[] }
+export type Way = keyof Sounders;
+/** Windows writes `what it is (what it belongs to)`, with a number in front when it met several of the same. */
+export function called(name: string): { title: string; from: string } {
+  const [, title, from] = /^(.+?) \((?:\d+- ?)?(.+)\)$/.exec(name) ?? [];
+  return title && from ? { title, from } : { title: name, from: "" };
+}
+const ROW = 50;
+const HEADING = 26;
+/** Whether every device has room for a row that a finger can hit, so that none has to be looked for. */
+export const allFit = (count: number, width: number, height: number): boolean => count > 0 && width >= 170 && HEADING + count * ROW <= height;
+
 export interface List { columns: number; tracks: boolean; fits: number }
 const NARROWEST = 104;
 const HIGH = 38;

@@ -22,7 +22,7 @@ use noah::{Noah, Program};
 use noah_kit::badge::{self, Mood};
 use noah_kit::selfupdate::{self, After, SelfUpdate, State};
 use noah_kit::together::{self, Order};
-use noah_kit::{HIDDEN_ARG, autostart, card};
+use noah_kit::{HIDDEN_ARG, autostart, card, window};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use server::Way;
@@ -333,16 +333,18 @@ struct Choices {
     usage: Value,
     /// The devices of the Battery program.
     batteries: Value,
+    devices: sound::Devices,
 }
 
 /// What is known right now. The plans come later when nobody asked for them yet, so the window asks again.
-#[tauri::command]
+#[tauri::command(async)]
 fn choices(deck: Known<'_>) -> Choices {
     let asking = deck.inner().clone();
     tauri::async_runtime::spawn(async move { asking.noah.refresh_usage().await });
     Choices {
         usage: deck.noah.usage(),
         batteries: deck.batteries.read(),
+        devices: deck.hands.devices(),
     }
 }
 
@@ -630,14 +632,16 @@ fn show_window(app: &AppHandle) {
             let _ = window.set_focus();
             return;
         }
-        let _ = WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
-            .title("Deck")
-            .inner_size(1040.0, 760.0)
-            .min_inner_size(760.0, 520.0)
-            .center()
-            // Without this, Windows takes the tiles that are dragged inside the page.
-            .disable_drag_drop_handler()
-            .build();
+        let _ = window::open(|| {
+            WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
+                .title("Deck")
+                .inner_size(1040.0, 760.0)
+                .min_inner_size(760.0, 520.0)
+                .center()
+                // Without this, Windows takes the tiles that are dragged inside the page.
+                .disable_drag_drop_handler()
+                .build()
+        });
     });
 }
 

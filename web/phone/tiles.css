@@ -58,6 +58,28 @@
 
 .face { padding: 8px 14px; display: flex; flex-direction: column; justify-content: center; gap: min(10px, calc(var(--h) * 0.06)); overflow: hidden; }
 .face strong { font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+/* The speakers or microphones of the PC. What is chosen is written on ink, as everywhere in NOAH. */
+.sounding { align-items: center; gap: min(6px, calc(var(--h) * 0.04)); padding: 8px; color: inherit; }
+.sounding > svg:first-child { flex: none; width: clamp(20px, min(calc(var(--w) * 0.24), calc(var(--h) * 0.3)), 52px); height: auto; }
+.sounding > span { min-width: 0; max-width: 100%; display: grid; text-align: center; }
+.sounding > span > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sounding strong { font-weight: 600; font-size: clamp(14px, min(calc(var(--w) * 0.075), calc(var(--h) * 0.2)), 24px); line-height: 1.35; }
+.sounding small, .sounders small { font-size: 12.5px; line-height: 1.4; color: var(--ink-2); }
+.sounding .more { flex: none; color: var(--ink-2); }
+button.sounding { transition: background 80ms; } button.sounding:active { background: var(--hover); }
+.sounding[data-row] { flex-direction: row; gap: 12px; padding: 8px 14px; } .sounding[data-row] > span { flex: 1; text-align: left; }
+.sounding[data-row] > svg:first-child { width: clamp(22px, calc(var(--h) * 0.36), 40px); }
+.sounding[data-none] > span { color: var(--ink-2); font-size: 13px; text-wrap: balance; white-space: normal; }
+.sounding[data-list] { align-items: stretch; justify-content: flex-start; gap: 4px; }
+.sounding h2 { flex: none; padding: 0 6px; font-size: 14px; font-weight: 600; line-height: 22px; color: var(--ink-2); }
+.sounders { display: grid; gap: 4px; min-height: 0; }
+.sounding .sounders { flex: 1; grid-auto-rows: minmax(0, 72px); }
+.sounders button { min-width: 0; min-height: 46px; padding: 4px 12px; border: 0; border-radius: calc(var(--corner) - 6px); color: inherit; background: none; display: flex; align-items: center; gap: 12px; text-align: left; transition: background 120ms, color 120ms; }
+.sounders button:active { background: var(--hover); }
+.sounders button[aria-pressed="true"] { color: var(--panel); background: var(--ink); } .sounders button[aria-pressed="true"] small { color: inherit; opacity: 0.8; }
+.sounders svg { flex: none; } .sounders span { flex: 1; min-width: 0; display: grid; }
+.sounders strong, .sounders small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .sounders strong { font-size: 15px; font-weight: 600; line-height: 1.35; }
+
 .clock { align-items: center; gap: 0; }
 .clock strong { font-size: min(calc(var(--w) * 0.26), calc(var(--h) * 0.56)); line-height: 1.05; }
 .clock span { font-size: clamp(13px, min(calc(var(--w) * 0.055), calc(var(--h) * 0.16)), 26px); color: var(--ink-2); white-space: nowrap; }

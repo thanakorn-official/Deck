@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { batteries, limitKey, limitName, list, used, type Device, type Plan } from "./choice";
+import { allFit, called, batteries, limitKey, limitName, list, used, type Device, type Plan } from "./choice";
 
 const limit = (usedPercent: number, minutes: number | null = 300, scope: string | null = null) => ({ usedPercent, minutes, scope, resetsAt: null });
 const claude: Plan = { id: "claude", name: "Claude Code", limits: [limit(20), limit(60, 10080)] };
@@ -36,4 +36,17 @@ test("rows get narrower before they lose their bars, and only then are some left
   expect(list(4, 240, 90)).toEqual({ columns: 2, tracks: true, fits: 4 });
   expect(list(3, 110, 90)).toEqual({ columns: 1, tracks: false, fits: 3 });
   expect(list(9, 110, 90)).toEqual({ columns: 1, tracks: false, fits: 3 });
+});
+
+test("the name of a speaker is split into what it is and what it belongs to", () => {
+  expect(called("Speakers (Realtek(R) Audio)")).toEqual({ title: "Speakers", from: "Realtek(R) Audio" });
+  expect(called("Headphones (2- WH-1000XM4)")).toEqual({ title: "Headphones", from: "WH-1000XM4" });
+  expect(called("CABLE Output")).toEqual({ title: "CABLE Output", from: "" });
+});
+
+test("the devices are listed on the tile only if all of them fit", () => {
+  expect(allFit(3, 300, 176)).toBe(true);
+  expect(allFit(3, 300, 170)).toBe(false);
+  expect(allFit(1, 120, 300)).toBe(false);
+  expect(allFit(0, 300, 300)).toBe(false);
 });

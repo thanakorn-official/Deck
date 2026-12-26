@@ -1,16 +1,16 @@
-/** Figures to fill the page in the window with, so that it looks as it will on a phone. The AI plans and the batteries
-    are the real ones where they are known. */
+/** Figures to fill the page in the window with, so that it looks as it will on a phone. The AI plans, the batteries
+    and the speakers are the real ones where they are known. */
 import { useEffect, useState } from "react";
-import { EVERY_BATTERY, THIS_PC, type Device, type Plan } from "../choice";
+import { EVERY_BATTERY, THIS_PC, type Device, type Plan, type Sounder, type Sounders } from "../choice";
 import type { State } from "../phone/api";
 import { api, type Page } from "./api";
 import type { T } from "./i18n";
 
-type Known = { usage: Plan[] | null; batteries: Device[] | null };
+type Known = { usage: Plan[] | null; batteries: Device[] | null; devices: Sounders | null };
 
 /** Asked when the window is opened or comes back to the front: the figures are only there to be looked at. */
 export function useKnown(): Known {
-  const [known, setKnown] = useState<Known>({ usage: null, batteries: null });
+  const [known, setKnown] = useState<Known>({ usage: null, batteries: null, devices: null });
   useEffect(() => {
     const ask = () => void api.choices().then(setKnown, () => {});
     ask();
@@ -48,8 +48,13 @@ export function example(page: Page, known: Known, t: T): State {
   const ids = [...new Set([...wanted].map((key) => key.split("/")[0]!))];
   plans.push(...ids.map((id) => planOf([...wanted].filter((key) => key.split("/")[0] === id))));
   if (plans.length === 0) plans.push(planOf(["claude/:300", "claude/:10080"]), { ...planOf(["codex/:300"]), limits: [{ scope: null, minutes: 300, usedPercent: 78, resetsAt: null }] });
+  const some = (id: string, name: string, shape: Sounder["shape"], current: boolean): Sounder => ({ id, name, shape, current });
+  const devices = {
+    output: known.devices?.output.length ? known.devices.output : [some("1", t("someSpeaker"), "speaker", true), some("2", t("someHeadset"), "headphones", false)],
+    input: known.devices?.input.length ? known.devices.input : [some("3", t("someMic"), "mic", true)],
+  };
   return {
-    revision: 0, sound: { volume: 42, soundMuted: false, micMuted: false },
+    revision: 0, sound: { volume: 42, soundMuted: false, micMuted: false }, devices,
     pc: { cpu: 23, gpu: 71, memory: 58, disk: { used: 64, free: 182 }, down: 2355, up: 120, battery: { level: 76, charging: true } },
     media: { title: t("someSong"), artist: "", playing: true, art: null }, usage: plans, batteries,
   };

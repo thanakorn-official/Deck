@@ -14,7 +14,7 @@ type Trouble = "offline" | "unpaired" | "code";
 /** What Deck's own app for Android offers: android/java/app/noah/deck/Main.java. */
 interface App { awake?(on: boolean): void; lost?(): void; ready?(): void }
 const app = (window as unknown as { DeckApp?: App }).DeckApp;
-const UNKNOWN: State = { revision: 0, sound: null, pc: null, media: null, usage: null, batteries: null };
+const UNKNOWN: State = { revision: 0, sound: null, devices: null, pc: null, media: null, usage: null, batteries: null };
 
 function useAwake() {
   const can = app !== undefined || "wakeLock" in navigator;

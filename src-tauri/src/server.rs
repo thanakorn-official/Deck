@@ -4,6 +4,7 @@
 use crate::deck::Deck;
 use crate::hands::{Done, Failure};
 use crate::settings::{Action, MOST_SCREENS, Screen, Show};
+use crate::sound;
 use axum::extract::{DefaultBodyLimit, Path, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
@@ -232,8 +233,30 @@ pub async fn perform(deck: &Arc<Deck>, action: Action) -> Option<Done> {
 async fn mic(State(door): State<Door>) -> Response {
     done(
         &door,
-        blocking(&door.deck, |deck| deck.hands.toggle_mic()).await,
+        blocking(&door.deck, |deck| {
+            deck.hands.toggle_mic(deck.settings().past_mic.as_deref())
+        })
+        .await,
     )
+}
+
+#[derive(Deserialize)]
+struct Choice {
+    way: sound::Way,
+    id: String,
+}
+
+async fn device(State(door): State<Door>, Json(Choice { way, id }): Json<Choice>) -> Response {
+    let choose = move |deck: &Deck| {
+        deck.hands.choose(way, &id)?;
+        if way == sound::Way::Input {
+            let past = deck.hands.chosen_mic();
+            // It was chosen all the same; only the switch of the microphone may stay with the other one.
+            let _ = deck.change(|settings| settings.past_mic = past);
+        }
+        Ok(())
+    };
+    done(&door, blocking(&door.deck, choose).await)
 }
 
 async fn speakers(State(door): State<Door>) -> Response {
@@ -329,6 +352,7 @@ pub fn router(deck: Arc<Deck>, way: Way, port: u16) -> Router {
         .route("/api/press", post(press))
         .route("/api/mic", post(mic))
         .route("/api/speakers", post(speakers))
+        .route("/api/device", post(device))
         .route("/api/volume", post(volume))
         .route("/api/media", post(media))
         .route("/api/screen", post(screen));
@@ -349,7 +373,7 @@ mod tests {
     use crate::hands::Hands;
     use crate::lock;
     use crate::noah::Noah;
-    use crate::sound::Sound;
+    use crate::sound::{Device, Devices, Shape, Sound};
     use reqwest::{Client, Method, RequestBuilder};
     use std::sync::Mutex;
 
@@ -364,15 +388,36 @@ mod tests {
     }
 
     impl Hands for Fake {
-        fn sound(&self) -> Sound {
+        fn sound(&self, _: Option<&str>) -> Sound {
             Sound {
                 volume: Some(40),
                 sound_muted: false,
                 mic_muted: Some(true),
             }
         }
-        fn toggle_mic(&self) -> Done {
-            self.did("mic".into())
+        fn devices(&self) -> Devices {
+            let device = |id: &str, current| Device {
+                id: id.into(),
+                name: format!("Speakers ({id})"),
+                shape: Shape::Speaker,
+                current,
+            };
+            Devices {
+                output: vec![device("a", true), device("b", false)],
+                input: Vec::new(),
+            }
+        }
+        fn toggle_mic(&self, past_mic: Option<&str>) -> Done {
+            self.did(past_mic.map_or("mic".into(), |past| format!("mic but not {past}")))
+        }
+        fn choose(&self, way: sound::Way, id: &str) -> Done {
+            if id == "gone" {
+                return Err(Failure::DeviceGone);
+            }
+            self.did(format!("{way:?} {id}"))
+        }
+        fn chosen_mic(&self) -> Option<String> {
+            Some("old".into())
         }
         fn toggle_speakers(&self) -> Done {
             Err(Failure::NoDevice)
@@ -458,6 +503,46 @@ mod tests {
             failed.json::<Value>().await.unwrap(),
             json!({ "error": "noDevice" })
         );
+    }
+
+    #[tokio::test]
+    async fn a_phone_chooses_the_speaker_and_the_microphone() {
+        let test = Test::new(Way::Usb).await;
+        let choose =
+            |way: &str, id: &str| test.post("/api/device", json!({ "way": way, "id": id }));
+        assert_eq!(status(choose("output", "b")).await, 204);
+        assert_eq!(test.deck.settings().past_mic, None);
+        // From here on the key switches the one that was picked, not the one from NOAH Microphone.
+        assert_eq!(status(choose("input", "m")).await, 204);
+        assert_eq!(status(test.post("/api/mic", json!({}))).await, 204);
+        assert_eq!(
+            *lock(&test.did.0),
+            ["Output b", "Input m", "mic but not old"]
+        );
+        let failed = choose("output", "gone").send().await.unwrap();
+        assert_eq!(
+            failed.json::<Value>().await.unwrap(),
+            json!({ "error": "deviceGone" })
+        );
+        assert_eq!(status(choose("sideways", "b")).await, 422);
+
+        tokio::spawn(crate::live::run(test.deck.clone()));
+        let output = crate::settings::Tile {
+            id: "o".into(),
+            w: 2,
+            h: 1,
+            wide: None,
+            tall: None,
+            show: Show::Output,
+        };
+        (test
+            .deck
+            .change(|settings| settings.pages[0].tiles.push(output)))
+        .unwrap();
+        let mut answer = test.ask(Method::GET, "/api/live").send().await.unwrap();
+        let devices = hear(&mut answer, "devices").await;
+        assert_eq!(devices["output"][0]["current"], true);
+        assert_eq!(devices["output"][1]["name"], "Speakers (b)");
     }
 
     #[tokio::test]

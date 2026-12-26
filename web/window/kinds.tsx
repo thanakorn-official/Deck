@@ -1,12 +1,12 @@
 /** How each kind of tile is shown in the window: a picture and its name. */
-import { BatteryMedium, Clock, Cpu, Gauge, LayoutGrid, Mic, Music, Timer, Volume2, type LucideIcon } from "lucide-react";
+import { BatteryMedium, Clock, Cpu, Gauge, LayoutGrid, Mic, Music, SlidersHorizontal, Speaker, Timer, Volume2, type LucideIcon } from "lucide-react";
 import { EVERY_BATTERY, THIS_PC } from "../choice";
 import { SIZES, type Kind } from "../tile";
 import type { Action, Tile } from "./api";
 import type { T } from "./i18n";
 
 export const PICTURE: Record<Kind, LucideIcon> = {
-  button: LayoutGrid, mic: Mic, volume: Volume2, clock: Clock, media: Music, system: Cpu, battery: BatteryMedium, usage: Gauge, timer: Timer,
+  button: LayoutGrid, mic: Mic, volume: Volume2, output: Speaker, input: SlidersHorizontal, clock: Clock, media: Music, system: Cpu, battery: BatteryMedium, usage: Gauge, timer: Timer,
 };
 
 export function fresh(kind: Kind, id: string): Tile {

@@ -3,6 +3,7 @@ import { translator } from "../words";
 const th = {
   live: "ไมค์เปิดอยู่", muted: "ปิดไมค์แล้ว", none: "คอมไม่มีไมค์", toMute: "แตะเพื่อปิด", toLive: "แตะเพื่อเปิด",
   volume: "เสียง", up: "เพิ่มเสียง", down: "ลดเสียง", silence: "ปิดเสียง", sound: "เปิดเสียง", silent: "ปิดเสียงอยู่",
+  output: "ลำโพง", input: "ไมค์", chooseOutput: "ให้เสียงออกที่ไหน", chooseInput: "ใช้ไมค์ตัวไหน", outputNone: "คอมไม่มีลำโพงที่ใช้ได้", inputNone: "คอมไม่มีไมค์ที่ใช้ได้", unchosen: "ยังไม่ได้เลือก", change: "แตะเพื่อเปลี่ยน", outputNow: "ลำโพงที่ใช้อยู่", inputNow: "ไมค์ที่ใช้อยู่",
   nothing: "ไม่มีเพลงเล่นอยู่", previous: "เพลงก่อน", play: "เล่น", pause: "หยุด", next: "เพลงถัดไป",
   cpu: "CPU", gpu: "GPU", memory: "แรม", disk: "ดิสก์", free: "ว่าง {gigabytes} GB", receive: "โหลด", send: "ส่ง", thisPc: "คอม", charging: "ชาร์จอยู่", plugged: "คอมไม่มีแบต", notHere: "ไม่ได้ต่ออยู่", batteryNone: "ยังไม่มีอุปกรณ์ต่ออยู่", batteryAway: "เปิด Battery บนคอม แล้วอุปกรณ์จะขึ้นตรงนี้",
   usage: "การใช้ AI", usageNone: "เปิด NOAH บนคอม แล้วโควตา AI จะขึ้นตรงนี้", usageGone: "ยังไม่มีข้อมูลของ AI ที่เลือกไว้", more: "ดูทั้งหมด",
@@ -17,6 +18,7 @@ const th = {
 const en: Record<keyof typeof th, string> = {
   live: "Microphone on", muted: "Muted", none: "The PC has no microphone", toMute: "Tap to mute", toLive: "Tap to unmute",
   volume: "Sound", up: "Louder", down: "Quieter", silence: "Mute sound", sound: "Unmute sound", silent: "Muted",
+  output: "Speaker", input: "Microphone", chooseOutput: "Play sound on", chooseInput: "Use this microphone", outputNone: "The PC has no speaker to use", inputNone: "The PC has no microphone to use", unchosen: "None chosen", change: "Tap to change", outputNow: "Speaker in use", inputNow: "Microphone in use",
   nothing: "Nothing is playing", previous: "Previous track", play: "Play", pause: "Pause", next: "Next track",
   cpu: "CPU", gpu: "GPU", memory: "Memory", disk: "Disk", free: "{gigabytes} GB free", receive: "Down", send: "Up", thisPc: "PC", charging: "Charging", plugged: "The PC has no battery", notHere: "Not connected", batteryNone: "No device is connected", batteryAway: "Open Battery on the PC to see your devices here",
   usage: "AI usage", usageNone: "Open NOAH on the PC to see your AI limits here", usageGone: "Nothing known about the chosen AI", more: "Show all",

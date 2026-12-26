@@ -2237,7 +2237,7 @@ dependencies = [
 
 [[package]]
 name = "noah-deck"
-version = "2.4.0"
+version = "2.5.0"
 dependencies = [
  "axum",
  "futures-util",
@@ -2256,12 +2256,13 @@ dependencies = [
  "tempfile",
  "tokio",
  "windows",
+ "windows-core",
 ]
 
 [[package]]
 name = "noah-kit"
-version = "0.6.1"
-source = "git+https://github.com/thanakorn-official/NOAH?rev=5ff96742bb171d457273ed4d2bb320b26db34f08#5ff96742bb171d457273ed4d2bb320b26db34f08"
+version = "0.8.1"
+source = "git+https://github.com/thanakorn-official/NOAH?rev=f6617b98a117bac12d052bb82e72a7447fbb9c38#f6617b98a117bac12d052bb82e72a7447fbb9c38"
 dependencies = [
  "serde",
  "serde_json",

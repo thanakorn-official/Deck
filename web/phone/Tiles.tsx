@@ -2,11 +2,11 @@
     does not draw the volume again. */
 import { Button, Logo, Meters } from "@noah/ui";
 import {
-  ArrowDown, ArrowUp, BatteryCharging, BatteryMedium, Gamepad2, Headphones, Keyboard, Laptop, Mic, MicOff, Minus, Mouse, Music, Pause, Play, Plug, Plus, RotateCcw,
-  SkipBack, SkipForward, Smartphone, Volume2, VolumeX, type LucideIcon,
+  ArrowDown, ArrowUp, BatteryCharging, BatteryMedium, Check, ChevronsUpDown, Gamepad2, Headphones, Keyboard, Laptop, Mic, MicOff, Minus, Monitor, Mouse, Music, Pause, Play, Plug, Plus, RotateCcw,
+  SkipBack, SkipForward, Smartphone, Speaker, Volume2, VolumeX, type LucideIcon,
 } from "lucide-react";
 import { memo, useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
-import { batteries, limitName, list, THIS_PC, used, type Device, type Part, type Plan } from "../choice";
+import { allFit, batteries, called, limitName, list, THIS_PC, used, type Device, type Part, type Plan, type Sounder, type Way } from "../choice";
 import { Picture } from "../icons";
 import { span, type Box, type Grid } from "../tile";
 import type { Language } from "../words";
@@ -124,6 +124,74 @@ const Volume = memo(function Volume({ sound, lying, t, run, fail }: Common & { s
       </div>
       <Step name={t("down")} icon={Minus} change={() => { if (volume !== null) setVolume(volume - STEP); }} />
     </section>
+  );
+});
+
+const SOUNDER: Record<Sounder["shape"], LucideIcon> = { speaker: Speaker, headphones: Headphones, screen: Monitor, mic: Mic };
+
+function useDialog() {
+  const box = useRef<HTMLDialogElement>(null);
+  const close = () => { if (box.current?.close) box.current.close(); else box.current?.removeAttribute("open"); };
+  const open = () => { if (box.current?.showModal) box.current.showModal(); else box.current?.setAttribute("open", ""); };
+  return { box, open, close };
+}
+
+/** The speakers or microphones of the PC, with the one in use marked. A tile too small for all of them names the one
+    in use, and a tap brings up the rest. */
+const Sounding = memo(function Sounding({ way, devices, t, run, w, h }: Common & Inside & { way: Way; devices: Sounder[] | null }) {
+  const { box, open, close } = useDialog();
+  const [wish, setWish] = useState<string | null>(null);
+  const known = devices?.find((device) => device.current)?.id;
+  useEffect(() => setWish(null), [known]);
+  // If the PC does not follow, what it says counts again.
+  useEffect(() => {
+    if (wish === null) return;
+    const timer = setTimeout(() => setWish(null), 3000);
+    return () => clearTimeout(timer);
+  }, [wish]);
+  const all = devices ?? [];
+  const now = all.find((device) => device.id === (wish ?? known));
+  const WayIcon = way === "input" ? Mic : Speaker;
+  if (all.length === 0) return <section className="face sounding" data-none=""><WayIcon strokeWidth={1.6} aria-hidden="true" /><span>{devices ? t(`${way}None`) : t(way)}</span></section>;
+
+  const choose = (id: string) => {
+    if (id === now?.id) return;
+    buzz(20);
+    setWish(id);
+    run(api.choose(way, id).catch((error: unknown) => { setWish(null); throw error; }));
+  };
+  const rows = (after?: () => void) => (
+    <div className="sounders">
+      {all.map((device) => {
+        const Icon = SOUNDER[device.shape];
+        const { title, from } = called(device.name);
+        return (
+          <button key={device.id} type="button" aria-pressed={device.id === now?.id} onClick={() => { choose(device.id); after?.(); }}>
+            <Icon size={22} strokeWidth={1.8} aria-hidden="true" />
+            <span><strong>{title}</strong>{from && <small>{from}</small>}</span>
+            {device.id === now?.id && <Check size={20} strokeWidth={2.6} aria-hidden="true" />}
+          </button>
+        );
+      })}
+    </div>
+  );
+  if (allFit(all.length, w, h)) return <section className="face sounding" data-list="" aria-label={t(way)}><h2>{t(way)}</h2>{rows()}</section>;
+
+  const Icon = now ? SOUNDER[now.shape] : WayIcon;
+  const { title, from } = called(now?.name ?? t("unchosen"));
+  return (
+    <>
+      <button type="button" className="face sounding" data-row={w >= 150 ? "" : undefined} aria-label={`${t(`${way}Now`)}: ${now?.name ?? title}. ${t("change")}`} onClick={open}>
+        <Icon strokeWidth={1.6} aria-hidden="true" />
+        <span>{h >= 72 && <small>{t(`${way}Now`)}</small>}<strong>{title}</strong>{from && <small>{from}</small>}</span>
+        {w >= 150 && <ChevronsUpDown className="more" size={20} aria-hidden="true" />}
+      </button>
+      <dialog ref={box} aria-label={t(way === "input" ? "chooseInput" : "chooseOutput")} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
+        <h2>{t(way === "input" ? "chooseInput" : "chooseOutput")}</h2>
+        {rows(close)}
+        <Button onClick={close}>{t("close")}</Button>
+      </dialog>
+    </>
   );
 });
 
@@ -246,17 +314,15 @@ const metersOf = (plan: Plan, language: Language) =>
   plan.limits.map((limit) => ({ name: limitName(limit, language), percent: limit.usedPercent, note: resetText(limit.resetsAt, Date.now(), language) }));
 
 const Usage = memo(function Usage({ of, plans, t, language, w, h }: Inside & { of: string[]; plans: Plan[] | null; t: T; language: Language }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const { box, open, close } = useDialog();
   const rows = used(plans ?? [], of, language).map(({ key, plan, name, percent }) => (
     { key, name, percent, bar: percent >= 70 ? "mind" : "fine", full: percent >= 90, sign: <Logo of={plan.id} name={plan.name} size={16} /> }
   ));
   if (rows.length === 0) return <section className="face usage"><span>{t(plans?.length ? "usageGone" : "usageNone")}</span></section>;
-  const close = () => { const box = dialog.current; if (box?.close) box.close(); else box?.removeAttribute("open"); };
-  const open = () => { const box = dialog.current; if (box?.showModal) box.showModal(); else box?.setAttribute("open", ""); };
   return (
     <>
       <button type="button" className="face usage" aria-label={`${t("usage")} ${t("more")}`} onClick={open}><Figures rows={rows} w={w} h={h} /></button>
-      <dialog ref={dialog} aria-label={t("usage")} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
+      <dialog ref={box} aria-label={t("usage")} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
         {(plans ?? []).filter((plan) => plan.limits.length > 0).map((plan) => (
           <section key={plan.id}>
             <h2><Logo of={plan.id} name={plan.name} size={22} />{plan.name}</h2>
@@ -329,6 +395,8 @@ function Content({ tile, state, paged, lying, tall, w, h, ...common }: Common & 
     case "button": return <Key id={tile.id} label={tile.label} icon={tile.icon} run={common.run} fail={common.fail} />;
     case "mic": return <MicKey muted={state.sound?.micMuted ?? null} paged={paged} {...common} />;
     case "volume": return <Volume sound={state.sound} lying={lying} {...common} />;
+    case "output":
+    case "input": return <Sounding way={tile.kind} devices={state.devices?.[tile.kind] ?? null} w={w} h={h} {...common} />;
     case "clock": return <Clock language={common.language} />;
     case "media": return <Media media={state.media} tall={tall} {...common} />;
     case "system": return <System parts={tile.parts} pc={state.pc} t={common.t} w={w} h={h} />;

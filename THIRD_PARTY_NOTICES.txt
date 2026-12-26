@@ -741,7 +741,7 @@ License: MIT
 Source: https://github.com/mbrubeck/rust-debug-unreachable
 LICENSE-MIT: text 112
 
---- noah-kit 0.6.1
+--- noah-kit 0.8.1
 License: MIT
 The package ships no license file; its license is the one named above.
 

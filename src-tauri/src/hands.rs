@@ -1,7 +1,7 @@
 //! What Deck does to this PC. A trait, so the tests of the server press nothing for real.
 
 use crate::settings::{Action, is_page};
-use crate::sound::{self, Sound};
+use crate::sound::{self, Devices, Sound, Way};
 use crate::{keys, noah};
 use serde::Serialize;
 use std::path::Path;
@@ -20,6 +20,8 @@ pub enum Failure {
     Refused,
     /// There is no microphone or no speaker.
     NoDevice,
+    /// The speaker or microphone was unplugged, or Windows did not take it.
+    DeviceGone,
     NoahAway,
     NotInstalled,
 }
@@ -38,8 +40,14 @@ pub type Done = Result<(), Failure>;
 
 /// All of these may take a moment and are called where that is no problem.
 pub trait Hands: Send + Sync + 'static {
-    fn sound(&self) -> Sound;
-    fn toggle_mic(&self) -> Done;
+    /// `past_mic` is explained in `Settings`.
+    fn sound(&self, past_mic: Option<&str>) -> Sound;
+    fn devices(&self) -> Devices;
+    fn toggle_mic(&self, past_mic: Option<&str>) -> Done;
+    /// Makes this PC use another speaker or microphone.
+    fn choose(&self, way: Way, id: &str) -> Done;
+    /// The microphone chosen in NOAH Microphone.
+    fn chosen_mic(&self) -> Option<String>;
     fn toggle_speakers(&self) -> Done;
     fn set_volume(&self, percent: u8) -> Done;
     /// Anything but opening a NOAH program, which only NOAH can.
@@ -49,12 +57,24 @@ pub trait Hands: Send + Sync + 'static {
 pub struct ThisPc;
 
 impl Hands for ThisPc {
-    fn sound(&self) -> Sound {
-        sound::read()
+    fn sound(&self, past_mic: Option<&str>) -> Sound {
+        sound::read(past_mic)
     }
 
-    fn toggle_mic(&self) -> Done {
-        sound::toggle_mic().map_err(|_| Failure::NoDevice)
+    fn devices(&self) -> Devices {
+        sound::devices()
+    }
+
+    fn toggle_mic(&self, past_mic: Option<&str>) -> Done {
+        sound::toggle_mic(past_mic).map_err(|_| Failure::NoDevice)
+    }
+
+    fn choose(&self, way: Way, id: &str) -> Done {
+        sound::choose(way, id).map_err(|_| Failure::DeviceGone)
+    }
+
+    fn chosen_mic(&self) -> Option<String> {
+        sound::chosen_mic()
     }
 
     fn toggle_speakers(&self) -> Done {

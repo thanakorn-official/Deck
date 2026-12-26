@@ -85,6 +85,10 @@ pub enum Show {
     /// The switch of the microphone.
     Mic,
     Volume,
+    /// Which speaker this PC uses, and the others to choose from.
+    Output,
+    /// The same for its microphones.
+    Input,
     Clock,
     /// What plays on this PC.
     Media,
@@ -261,6 +265,10 @@ pub struct Settings {
     pub usb_off: Vec<String>,
     pub wifi: bool,
     pub paired: Vec<Paired>,
+    /// What was chosen in NOAH Microphone when a microphone was picked on the panel. The later choice counts, so
+    /// this one does not, until another one is chosen there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub past_mic: Option<String>,
     pub keep_running: bool,
     pub auto_update: bool,
     pub language: Language,
@@ -279,6 +287,7 @@ struct Stored {
     usb_off: Vec<String>,
     wifi: bool,
     paired: Vec<Paired>,
+    past_mic: Option<String>,
     keep_running: bool,
     auto_update: bool,
     language: Language,
@@ -303,6 +312,7 @@ impl Default for Stored {
             usb_off: Vec::new(),
             wifi: false,
             paired: Vec::new(),
+            past_mic: None,
             keep_running: true,
             auto_update: true,
             language: Language::default(),
@@ -326,6 +336,7 @@ impl From<Stored> for Settings {
             usb_off: stored.usb_off,
             wifi: stored.wifi,
             paired: stored.paired,
+            past_mic: stored.past_mic,
             keep_running: stored.keep_running,
             auto_update: stored.auto_update,
             language: stored.language,

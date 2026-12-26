@@ -19,6 +19,7 @@ const SLOWLY: u32 = 4;
 pub struct Now {
     pub revision: u64,
     pub sound: Value,
+    pub devices: Value,
     pub pc: Value,
     pub media: Value,
     pub usage: Value,
@@ -26,10 +27,11 @@ pub struct Now {
 }
 
 impl Now {
-    pub fn parts(&self) -> [(&'static str, Value); 6] {
+    pub fn parts(&self) -> [(&'static str, Value); 7] {
         [
             ("revision", json!(self.revision)),
             ("sound", self.sound.clone()),
+            ("devices", self.devices.clone()),
             ("pc", self.pc.clone()),
             ("media", self.media.clone()),
             ("usage", self.usage.clone()),
@@ -71,6 +73,7 @@ impl Live {
 pub async fn run(deck: Arc<Deck>) {
     let mut meter = Meter::default();
     let mut count = 0;
+    let mut woken = true;
     loop {
         if deck.live.now.receiver_count() == 0 {
             deck.live.wake.notified().await;
@@ -81,7 +84,7 @@ pub async fn run(deck: Arc<Deck>) {
         count += 1;
         let looking = deck.clone();
         let looked = tokio::task::spawn_blocking(move || {
-            let now = look(&looking, &mut meter, slowly);
+            let now = look(&looking, &mut meter, slowly, woken);
             (now, meter)
         });
         let Ok((now, kept)) = looked.await else {
@@ -98,7 +101,9 @@ pub async fn run(deck: Arc<Deck>) {
             let deck = deck.clone();
             tokio::spawn(async move { deck.noah.refresh_usage().await });
         }
-        let _ = tokio::time::timeout(TICK, deck.live.wake.notified()).await;
+        woken = tokio::time::timeout(TICK, deck.live.wake.notified())
+            .await
+            .is_ok();
     }
 }
 
@@ -108,11 +113,16 @@ fn shows(deck: &Deck, what: impl Fn(&Show) -> bool) -> bool {
     tiles.any(|tile| what(&tile.show))
 }
 
-fn look(deck: &Deck, meter: &mut Meter, slowly: bool) -> Now {
+/// `woken` is a look right after something was pressed or changed.
+fn look(deck: &Deck, meter: &mut Meter, slowly: bool, woken: bool) -> Now {
     let mut now = deck.live.now.borrow().clone();
     now.revision = deck.revision();
     if shows(deck, |show| matches!(show, Show::Mic | Show::Volume)) {
-        now.sound = json!(deck.hands.sound());
+        let past = deck.settings().past_mic;
+        now.sound = json!(deck.hands.sound(past.as_deref()));
+    }
+    if (slowly || woken) && shows(deck, |show| matches!(show, Show::Output | Show::Input)) {
+        now.devices = json!(deck.hands.devices());
     }
     if slowly {
         let battery = shows(deck, |show| matches!(show, Show::Battery { .. }));
