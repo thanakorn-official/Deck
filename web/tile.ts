@@ -134,3 +134,19 @@ export function sizeAt(kind: Kind, { x, y }: Spot, at: readonly Box[], columns: 
   const fits = SIZES[kind].map(([w, h]) => ({ w, h })).filter(({ w, h }) => x + w <= columns && isFree({ x, y, w, h }, at));
   return fits.reduce<Size | null>((best, size) => (best && best.w * best.h >= size.w * size.h ? best : size), null);
 }
+
+/** Where a new tile goes when it is let go at this point of the screen: around the point, as large as its kind starts
+    out. Over a gap too small for that it takes the size that fits; where nothing is free, the others make room. */
+export function landingNew(kind: Kind, point: { x: number; y: number }, at: readonly Box[], grid: Grid): Box {
+  const sizes = SIZES[kind].map(([w, h]) => ({ w, h }));
+  const size = sizes.find(({ w }) => w <= grid.columns) ?? { w: grid.columns, h: 1 };
+  const around = ({ w, h }: Size) => landing({ x: point.x - span(w, grid.w, grid.gap) / 2, y: point.y - span(h, grid.h, grid.gap) / 2 }, { w, h }, grid);
+  const box = around(size);
+  if (isFree(box, at)) return box;
+  const cell = around({ w: 1, h: 1 });
+  const fits = sizeAt(kind, cell, at, grid.columns);
+  return fits && cell.y + fits.h <= grid.rows ? { x: cell.x, y: cell.y, ...fits } : box;
+}
+
+/** The places of all tiles once a new one lies there; its own is the last. */
+export const joined = (at: readonly Box[], to: Box, columns: number): Box[] => settle([...at, to], at.length, to, columns);

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { arrange, canBe, KINDS, landing, places, pulled, settle, sizeAt, SIZES } from "./tile";
+import { arrange, canBe, joined, KINDS, landing, landingNew, places, pulled, settle, sizeAt, SIZES } from "./tile";
 
 const one = { w: 1, h: 1 };
 /** The first page of a new Deck: 15 cells. */
@@ -91,4 +91,26 @@ test("a new tile takes a size that fits the cell it was asked for", () => {
   expect(sizeAt("mic", { x: 0, y: 0 }, taken, 3)).toEqual({ w: 2, h: 2 });
   expect(sizeAt("mic", { x: 1, y: 0 }, taken, 3)).toEqual(one);
   expect(sizeAt("clock", { x: 1, y: 0 }, taken, 3)).toBeNull();
+});
+
+test("a new tile lands around the pointer, and smaller where only that fits", () => {
+  const grid = { columns: 4, rows: 4, w: 100, h: 100, gap: 10 };
+  // The middle of the four cells in the corner.
+  expect(landingNew("mic", { x: 105, y: 105 }, [], grid)).toEqual({ x: 0, y: 0, w: 2, h: 2 });
+  // One cell is left between two others.
+  const taken = [{ x: 0, y: 0, w: 1, h: 4 }, { x: 2, y: 0, w: 2, h: 4 }];
+  expect(landingNew("mic", { x: 160, y: 380 }, taken, grid)).toEqual({ x: 1, y: 3, ...one });
+  // Nothing is free there, so it takes its own size and the others make room.
+  expect(landingNew("mic", { x: 325, y: 105 }, taken, grid)).toEqual({ x: 2, y: 0, w: 2, h: 2 });
+  // Never wider than the page.
+  expect(landingNew("clock", { x: 50, y: 50 }, [], { ...grid, columns: 2 })).toEqual({ x: 0, y: 0, w: 2, h: 1 });
+});
+
+test("the others make room for a new tile", () => {
+  const at = [{ x: 0, y: 0, ...one }, { x: 1, y: 0, ...one }];
+  const next = joined(at, { x: 0, y: 0, ...one }, 2);
+  expect(next).toHaveLength(3);
+  expect(next[2]).toEqual({ x: 0, y: 0, ...one });
+  expect(next[1]).toEqual(at[1]);
+  expect(next[0]).toEqual({ x: 0, y: 1, ...one });
 });

@@ -13,7 +13,7 @@ tauri-build = { version = "2", features = [] }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.3"
-noah-kit = { git = "https://github.com/thanakorn-official/NOAH", rev = "66651e85edfe35d0d28975a71b9110ede91f7873" }
+noah-kit = { git = "https://github.com/thanakorn-official/NOAH", rev = "5ff96742bb171d457273ed4d2bb320b26db34f08" }
 qrcode = { version = "0.14", default-features = false }
 # Plain HTTP on this PC is all we ask, but the updater switches TLS on without choosing how.
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }

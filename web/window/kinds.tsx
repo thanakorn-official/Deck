@@ -2,7 +2,7 @@
 import { BatteryMedium, Clock, Cpu, Gauge, LayoutGrid, Mic, Music, Timer, Volume2, type LucideIcon } from "lucide-react";
 import { EVERY_BATTERY, THIS_PC } from "../choice";
 import { SIZES, type Kind } from "../tile";
-import type { Tile } from "./api";
+import type { Action, Tile } from "./api";
 import type { T } from "./i18n";
 
 export const PICTURE: Record<Kind, LucideIcon> = {
@@ -29,3 +29,19 @@ export function nameOf(tile: Tile, t: T): string {
   if (tile.kind === "battery" && tile.of.length === 1 && tile.of[0] === THIS_PC) return t("thisPc");
   return t(`kind.${tile.kind}`);
 }
+
+/** Buttons that work as they are. `icon` names them too. */
+export const READY = [
+  { icon: "prev", action: { type: "keys", keys: "MediaTrackPrevious" } },
+  { icon: "play", action: { type: "keys", keys: "MediaPlayPause" } },
+  { icon: "next", action: { type: "keys", keys: "MediaTrackNext" } },
+  { icon: "camera", action: { type: "keys", keys: "Super+PrintScreen" } },
+  { icon: "desktop", action: { type: "keys", keys: "Super+KeyD" } },
+  { icon: "lock", action: { type: "lock" } },
+] as const satisfies readonly { icon: string; action: Action }[];
+
+export const ready = ({ icon, action }: (typeof READY)[number], t: T, id: string): Tile =>
+  ({ id, w: 1, h: 1, kind: "button", label: t(`ready.${icon}`), icon, action });
+
+/** Whether a tile can be kept as it is. A button has to be told first what it does. */
+export const isWhole = (tile: Tile): boolean => tile.kind !== "button" || tile.label.trim() !== "";

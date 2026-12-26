@@ -2,8 +2,10 @@ import { translator } from "../words";
 import type { Problem } from "./api";
 
 const th = {
-  panel: "แผง", pages: "หน้าของแผง", page: "หน้า {number}", boardHint: "กดช่องว่างเพื่อเพิ่ม ลากไปวางช่องไหนก็ได้ ลากขอบเพื่อปรับขนาด หรือลากไปวางบนชื่อหน้าอื่น", add: "เพิ่มของ",
-  addPage: "เพิ่มหน้า", pageEarlier: "ย้ายหน้านี้ไปก่อนหน้า", pageLater: "ย้ายหน้านี้ไปถัดไป", removePage: "ลบหน้านี้", removePageSure: "หน้านี้มีของอยู่ {count} อย่าง ลบแล้วเอากลับมาไม่ได้",
+  panel: "แผง", pages: "หน้าของแผง", page: "หน้า {number}", add: "เพิ่ม", things: "ของ", shelfHint: "ลากไปวางบนแผง ลากของออกมาที่นี่เพื่อลบ", shelfSpot: "กดของที่จะวางในช่องที่เลือกไว้", shelfShows: "ดูข้อมูล", shelfDoes: "สั่งงาน", ownButton: "ปุ่มของฉัน", binHere: "วางตรงนี้เพื่อลบออกจากแผง", pageKeys: "ลากเพื่อเรียงหน้า หรือกด Shift กับลูกศร",
+  "ready.prev": "เพลงก่อน", "ready.play": "เล่น/หยุด", "ready.next": "เพลงถัดไป", "ready.camera": "แคปหน้าจอ", "ready.desktop": "ย่อทุกหน้าต่าง", "ready.lock": "ล็อกคอม",
+  figures: "ตัวเลขบนแผงนี้เป็นตัวอย่าง", someMouse: "เมาส์", someHeadset: "หูฟัง", someSong: "ชื่อเพลง",
+  addPage: "เพิ่มหน้า", removePage: "ลบหน้านี้", removePageSure: "หน้านี้มีของอยู่ {count} อย่าง ลบแล้วเอากลับมาไม่ได้",
   swipe: "ปัดไปทางไหนเพื่อไปหน้าถัดไป", "swipe.left": "ซ้าย", "swipe.right": "ขวา", "swipe.up": "ขึ้น", "swipe.down": "ลง",
   shows: "แสดงอะไร", sizeOf: "กว้าง {w} สูง {h}", sizeHint: "ใช้คีย์บอร์ดก็ได้: ลูกศรย้ายช่อง Shift กับลูกศรปรับขนาด และ Delete ลบ", screen: "จอที่ดู", phone: "มือถือ", tablet: "แท็บเล็ต", columns: "คอลัมน์", fewer: "ลดคอลัมน์", more: "เพิ่มคอลัมน์", rows: "แถว", fewerRows: "ลดแถว", moreRows: "เพิ่มแถว", auto: "จัดให้เอง", autoHint: "ให้แต่ละเครื่องจัดหน้านี้เองอีกครั้ง ตำแหน่งที่วางไว้บนจอแนวนี้จะหายไป", addHere: "เพิ่มที่คอลัมน์ {column} แถว {row}", addHereShort: "เพิ่มตรงนี้", noScreen: "ยังไม่มีเครื่องไหนเปิดแผง ขนาดจอนี้เป็นตัวอย่าง", onPage: "อยู่หน้า", minutes: "นาที",
   "kind.button": "ปุ่ม", "kind.mic": "ไมค์", "kind.volume": "เสียง", "kind.clock": "นาฬิกา", "kind.media": "เพลง", "kind.system": "การทำงานของคอม", "kind.battery": "แบตเตอรี่", "kind.usage": "โควตา AI", "kind.timer": "จับเวลา",
@@ -39,8 +41,10 @@ const th = {
 };
 export type Key = keyof typeof th;
 const en: Record<Key, string> = {
-  panel: "Panel", pages: "Pages of the panel", page: "Page {number}", boardHint: "Press an empty cell to add something. Drag it to any cell, or onto the name of another page. Pull its edge to resize it.", add: "Add",
-  addPage: "Add a page", pageEarlier: "Move this page earlier", pageLater: "Move this page later", removePage: "Remove this page", removePageSure: "There are {count} things on this page. They cannot be brought back.",
+  panel: "Panel", pages: "Pages of the panel", page: "Page {number}", add: "Add", things: "Things", shelfHint: "Drag onto the panel. Drag back here to remove.", shelfSpot: "Press what goes into the cell you chose.", shelfShows: "To look at", shelfDoes: "To press", ownButton: "My own button", binHere: "Drop here to remove it from the panel", pageKeys: "Drag to reorder the pages, or press Shift with an arrow key",
+  "ready.prev": "Previous track", "ready.play": "Play/pause", "ready.next": "Next track", "ready.camera": "Screenshot", "ready.desktop": "Show the desktop", "ready.lock": "Lock the PC",
+  figures: "The figures on this panel are examples.", someMouse: "Mouse", someHeadset: "Headset", someSong: "Title of a song",
+  addPage: "Add a page", removePage: "Remove this page", removePageSure: "There are {count} things on this page. They cannot be brought back.",
   swipe: "Swipe this way for the next page", "swipe.left": "Left", "swipe.right": "Right", "swipe.up": "Up", "swipe.down": "Down",
   shows: "What it shows", sizeOf: "{w} wide, {h} high", sizeHint: "The keyboard works too: arrow keys move it, Shift with an arrow key resizes it, Delete removes it.", screen: "Shown as on", phone: "Phone", tablet: "Tablet", columns: "Columns", fewer: "Fewer columns", more: "More columns", rows: "Rows", fewerRows: "Fewer rows", moreRows: "More rows", auto: "Arrange for me", autoHint: "Lets each device lay out this page by itself again. The places you chose for screens held this way are lost.", addHere: "Add in column {column}, row {row}", addHereShort: "Add here", noScreen: "No device has opened the panel yet. This screen is an example.", onPage: "On page", minutes: "Minutes",
   "kind.button": "Button", "kind.mic": "Microphone", "kind.volume": "Sound", "kind.clock": "Clock", "kind.media": "Music", "kind.system": "How busy the PC is", "kind.battery": "Batteries", "kind.usage": "AI limits", "kind.timer": "Timer",

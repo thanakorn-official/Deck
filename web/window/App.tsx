@@ -1,18 +1,24 @@
-/** The window on the PC: the panel as the phones show it, and beside it the devices or the chosen tile. */
-import { Ask, Button, Choice, Credit, Hint, IconButton, Moai, Panel, Problem as Wrong, Switch } from "@noah/ui";
-import { ArrowLeft, ArrowRight, LayoutGrid, Plus, Trash2, Undo2, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
-import { sizeAt, type Lying, type Spot } from "../tile";
-import { api, onSelfUpdate, type Options, type Overview, type Page, type Problem, type SelfUpdate, type Tile } from "./api";
+/** The window on the PC: the panel as the phones show it, and beside it what can go on it, the devices and the settings. */
+import { Button, Choice, Credit, IconButton, Moai, Panel, Problem as Wrong, Switch } from "@noah/ui";
+import { Blocks, Settings2, Smartphone, Trash2, Undo2, X, type LucideIcon } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { joined, landing, settle, sizeAt, SIZES, type Box, type Lying, type Spot } from "../tile";
+import { api, onSelfUpdate, type Options, type Overview, type Problem, type SelfUpdate, type Tile } from "./api";
 import { Devices } from "./Devices";
+import { useDrag, type Board, type Held, type Target } from "./drag";
 import { Editor } from "./Editor";
+import { example, useKnown } from "./example";
 import { problems, words, type T } from "./i18n";
-import { fresh, nameOf } from "./kinds";
-import { pin, Sheet, type Held, type Lie } from "./Sheet";
+import { isWhole, nameOf } from "./kinds";
+import { Pages } from "./Pages";
+import { pin, Sheet, type Draft, type Lie } from "./Sheet";
+import { Shelf } from "./Shelf";
 
 const LOOK_EVERY = 2000;
 const SWIPES = ["left", "right", "up", "down"] as const;
 type Run = (work: Promise<unknown>) => Promise<boolean>;
+type Side = "things" | "devices" | "settings";
+const SIDES: readonly (readonly [Side, LucideIcon])[] = [["things", Blocks], ["devices", Smartphone], ["settings", Settings2]];
 
 function selfText(self: SelfUpdate, t: T): string {
   if (self.step === "failed") return t(`self.${self.reason}`);
@@ -26,7 +32,7 @@ function Settings({ overview, self, t, run }: { overview: Overview; self: SelfUp
   const { language } = overview;
   return (
     <section>
-      <h2>{t("settings")}</h2>
+      <Choice label={t("swipe")} value={overview.swipe} options={SWIPES.map((way) => [way, t(`swipe.${way}`)] as const)} onPick={(way) => void run(api.setSwipe(way))} />
       <Switch label={t("keepRunning")} on={overview.keepRunning} onChange={(keepRunning) => change({ keepRunning })} />
       <Switch label={t("startWithWindows")} on={overview.startWithWindows} onChange={(on) => void run(api.setStartWithWindows(on))} />
       <Switch label={t("autoUpdate")} on={overview.autoUpdate} onChange={(autoUpdate) => change({ autoUpdate })} />
@@ -42,59 +48,22 @@ function Settings({ overview, self, t, run }: { overview: Overview; self: SelfUp
   );
 }
 
-/** The pages, and what can be done with the one that is open, beside its name. */
-function Pages({ pages, page, held, adding, t, run, show, move, add }: {
-  pages: Page[]; page: Page; held: Held | null; adding: boolean; t: T; run: Run; show: (page: string) => void; move: (page: string) => void; add: () => void;
-}) {
-  const at = pages.indexOf(page);
-  const [over, setOver] = useState<string | null>(null);
-  const [sure, setSure] = useState(false);
-  useEffect(() => setSure(false), [page.id]);
-  const remove = () => {
-    if (page.tiles.length > 0 && !sure) { setSure(true); return; }
-    void run(api.removePage(page.id));
-  };
-  const target = (id: string) => ({
-    onDragOver: (event: DragEvent) => { if (held && id !== page.id) { event.preventDefault(); setOver(id); } },
-    onDragLeave: () => setOver(null),
-    onDrop: (event: DragEvent) => { event.preventDefault(); setOver(null); move(id); },
-    "data-over": over === id ? "" : undefined,
-  });
-  return (
-    <>
-      <nav className="pages" aria-label={t("pages")}>
-        {pages.map((one, index) => one === page ? (
-          <span key={one.id} className="open" role="group" aria-label={t("page", { number: index + 1 })}>
-            {pages.length > 1 && <button type="button" aria-label={t("pageEarlier")} title={t("pageEarlier")} disabled={at === 0} onClick={() => void run(api.movePage(page.id, at - 1))}><ArrowLeft size={17} aria-hidden="true" /></button>}
-            <b aria-current="page">{t("page", { number: index + 1 })}</b>
-            {pages.length > 1 && <>
-              <button type="button" aria-label={t("pageLater")} title={t("pageLater")} disabled={at === pages.length - 1} onClick={() => void run(api.movePage(page.id, at + 1))}><ArrowRight size={17} aria-hidden="true" /></button>
-              <button type="button" aria-label={t("removePage")} title={t("removePage")} aria-expanded={sure} onClick={remove}><Trash2 size={16} aria-hidden="true" /></button>
-            </>}
-          </span>
-        ) : <button key={one.id} type="button" onClick={() => show(one.id)} {...target(one.id)}>{t("page", { number: index + 1 })}</button>)}
-        <IconButton name={t("addPage")} icon={Plus} onClick={() => { const id = crypto.randomUUID(); void run(api.addPage(id)).then((ok) => { if (ok) show(id); }); }} />
-        <Button icon={LayoutGrid} aria-pressed={adding} onClick={add}>{t("add")}</Button>
-      </nav>
-      {sure && (
-        <Ask text={t("removePageSure", { count: page.tiles.length })} danger close={{ name: t("close"), run: () => setSure(false) }}>
-          <Button kind="danger" icon={Trash2} onClick={remove}>{t("removePage")}</Button>
-        </Ask>
-      )}
-    </>
-  );
-}
-
 export function App() {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [self, setSelf] = useState<SelfUpdate>({ step: "idle" });
   const [problem, setProblem] = useState<Problem | null>(null);
   const [shown, setShown] = useState<string | null>(null);
-  /** The tile in the side panel. A new one may have been asked for in a cell. */
-  const [editing, setEditing] = useState<{ tile: Tile; spot?: Spot | null } | null>(null);
+  const [side, setSide] = useState<Side | null>(null);
+  /** The tile in the side panel. A new one that has no box yet goes to the first gap. */
+  const [editing, setEditing] = useState<{ tile: Tile; box?: Box | null } | null>(null);
+  /** The empty cell that was pressed. */
+  const [spot, setSpot] = useState<Spot | null>(null);
   /** How the page lies now; the sheet keeps it up to date. */
   const lies = useRef<Lie | null>(null);
-  const [held, setHeld] = useState<Held | null>(null);
+  const board = useRef<Board | null>(null);
+  const known = useKnown();
+  const letGo = useRef<(held: Held, target: Target) => Promise<unknown>>(() => Promise.resolve());
+  const drag = useDrag(board, (held, target) => letGo.current(held, target));
   const [gone, setGone] = useState<{ tile: Tile; page: string } | null>(null);
   const load = useCallback(() => api.overview().then(setOverview), []);
   const run = useCallback((work: Promise<unknown>) => work.then(
@@ -119,9 +88,12 @@ export function App() {
   useEffect(() => { if (language) document.documentElement.lang = language; }, [language]);
 
   const page = overview?.pages.find((one) => one.id === shown) ?? overview?.pages[0];
+  const opened = page?.id;
+  // The page on show stays on show when the pages change places.
+  useEffect(() => { if (opened) setShown(opened); }, [opened]);
   if (!overview || !page) return null;
   const t = words(overview.language);
-  const close = () => { setProblem(null); setEditing(null); };
+  const close = () => { setProblem(null); setEditing(null); setSpot(null); };
   const show = (id: string) => { setShown(id); close(); };
   /** Keeps the tiles where they are before one comes or goes, or the others would close the gap. */
   const pinned = async () => { if (lies.current) await pin(page, lies.current, lies.current.at); };
@@ -130,29 +102,56 @@ export function App() {
     const box = lies.current?.at[page.tiles.findIndex((one) => one.id === tile.id)];
     const back = box ? placed(tile, [box.x, box.y, box.w, box.h]) : tile;
     if (editing?.tile.id === tile.id) close();
-    void run(pinned().then(() => api.removeTile(tile.id))).then((ok) => { if (ok) setGone({ page: page.id, tile: back }); });
+    return run(pinned().then(() => api.removeTile(tile.id))).then((ok) => { if (ok) setGone({ page: page.id, tile: back }); });
   };
-  const move = (id: string, to: string) => {
-    setHeld(null);
-    close();
-    void run(pinned().then(() => api.moveTile(id, to)));
-  };
-  const save = (tile: Tile, isNew: boolean) => {
+  const move = (id: string, to: string) => run(pinned().then(() => api.moveTile(id, to))).then((ok) => { if (ok) show(to); });
+  /** A new tile: into its box, where the others make room, or else to the first gap. */
+  const put = (tile: Tile, box: Box | null | undefined) => {
     const { current: lie } = lies;
-    const spot = isNew ? editing?.spot : null;
-    const size = spot && lie && sizeAt(tile.kind, spot, lie.at, lie.grid.columns);
-    if (!spot || !size) return run(api.saveTile(page.id, tile));
-    return run(pinned().then(() => api.saveTile(page.id, placed({ ...tile, ...size }, [spot.x, spot.y, size.w, size.h]))));
+    if (!box || !lie) return run(pinned().then(() => api.saveTile(page.id, tile)));
+    const { x, y, w, h } = box;
+    return run(pin(page, lie, joined(lie.at, box, lie.grid.columns)).then(() => api.saveTile(page.id, placed({ ...tile, w, h }, [x, y, w, h]))));
   };
+  const bring = (tile: Tile, box: Box | null): Promise<unknown> => {
+    setSpot(null);
+    if (isWhole(tile)) return put(tile, box);
+    setEditing({ tile, box });
+    return Promise.resolve();
+  };
+  /** Pressed on the shelf: into the chosen cell, as large as fits there. */
+  const take = (tile: Tile) => {
+    const { current: lie } = lies;
+    const [w, h] = SIZES[tile.kind][0]!;
+    const size = spot && lie && sizeAt(tile.kind, spot, lie.at, lie.grid.columns);
+    void bring(tile, spot && lie ? (size ? { ...spot, ...size } : landing({ x: spot.x * (lie.grid.w + lie.grid.gap), y: spot.y * (lie.grid.h + lie.grid.gap) }, { w, h }, lie.grid)) : null);
+  };
+  letGo.current = async ({ tile, grab }, target) => {
+    if (!grab) {
+      if (target.at === "board") return bring(tile, target.box);
+      if (target.at === "page" && isWhole(tile)) return run(api.saveTile(target.id, tile)).then((ok) => { if (ok) show(target.id); });
+      return;
+    }
+    if (target.at === "bin") return remove(tile);
+    if (target.at === "page") return move(tile.id, target.id);
+    const { current: lie } = lies;
+    const index = page.tiles.findIndex((one) => one.id === tile.id);
+    const from = lie?.at[index];
+    if (!lie || !from || (from.x === target.box.x && from.y === target.box.y)) return;
+    return run(pin(page, lie, settle(lie.at, index, target.box, lie.grid.columns)));
+  };
+  const isNew = editing !== null && page.tiles.every((tile) => tile.id !== editing.tile.id);
+  const draft: Draft | null = editing?.box && isNew ? { tile: editing.tile, box: editing.box } : null;
+  const connected = overview.usb.some((device) => device.linked && !overview.usbOff.includes(device.serial)) || overview.paired.some((device) => device.here);
+  // Before any device has shown the panel, that is what comes first.
+  const open = side ?? (overview.screens.length === 0 && !connected ? "devices" : "things");
+  const canRemove = drag.held?.grab && !drag.dropped;
 
   return (
-    <div className="app">
+    <div className="app" data-carrying={drag.held ? "" : undefined}>
       <main>
-        <header className="row"><Moai of="deck" size={56} /><div><h1>Deck</h1><Hint>{t("boardHint")}</Hint></div></header>
-        <Pages pages={overview.pages} page={page} held={held} t={t} run={run} show={show} move={(to) => { if (held) move(held.id, to); }}
-          adding={editing !== null && page.tiles.every((tile) => tile.id !== editing.tile.id)} add={() => setEditing({ tile: fresh("button", crypto.randomUUID()) })} />
-        <Sheet key={page.id} overview={overview} page={page} chosen={editing?.tile.id} t={t} run={run} held={held} setHeld={setHeld} remove={remove} lies={lies}
-          choose={(tile) => setEditing({ tile })} add={(tile, spot) => setEditing({ tile, spot })} />
+        <header className="top"><Moai of="deck" size={44} /><h1>Deck</h1><Pages pages={overview.pages} page={page} drag={drag} t={t} run={run} show={show} /></header>
+        <Sheet key={page.id} overview={overview} page={page} chosen={editing?.tile.id} state={example(page, known, t)} t={t} run={run} remove={(tile) => void remove(tile)} lies={lies} drag={drag} board={board} draft={draft}
+          choose={(tile) => { setSpot(null); setEditing({ tile }); }} spot={spot} aim={(cell) => { setEditing(null); setSide("things"); setSpot(spot?.x === cell.x && spot.y === cell.y ? null : cell); }} />
         {gone && (
           <div className="gone" role="status">
             <span>{t("removed", { name: nameOf(gone.tile, t) })}</span>
@@ -161,20 +160,26 @@ export function App() {
           </div>
         )}
       </main>
-      <Panel edge="side">
-        {problem && <Wrong close={{ name: t("close"), run: () => setProblem(null) }}>{problems[overview.language][problem]}</Wrong>}
-        {editing
-          ? <Editor key={editing.tile.id} tile={editing.tile} page={page} pages={overview.pages} language={overview.language} t={t} run={run} close={close} save={save}
-            remove={() => remove(page.tiles.find((one) => one.id === editing.tile.id) ?? editing.tile)} move={(to) => move(editing.tile.id, to)} />
-          : <>
-            <Devices overview={overview} t={t} run={run} />
-            <section>
-              <h2>{t("panel")}</h2>
-              <Choice label={t("swipe")} value={overview.swipe} options={SWIPES.map((way) => [way, t(`swipe.${way}`)] as const)} onPick={(way) => void run(api.setSwipe(way))} />
-            </section>
-            <Settings overview={overview} self={self} t={t} run={run} />
-          </>}
-      </Panel>
+      <div className="side">
+        <Panel edge="side">
+          {!editing && (
+            <div className="sides" role="tablist">
+              {SIDES.map(([name, Icon]) => (
+                <button key={name} type="button" role="tab" aria-selected={open === name} onClick={() => setSide(name)}><Icon size={18} aria-hidden="true" />{t(name)}{name === "devices" && connected && <i title={t("linked")} />}</button>
+              ))}
+            </div>
+          )}
+          {problem && <Wrong close={{ name: t("close"), run: () => setProblem(null) }}>{problems[overview.language][problem]}</Wrong>}
+          {editing
+            ? <Editor key={editing.tile.id} tile={editing.tile} page={page} pages={overview.pages} language={overview.language} t={t} run={run} close={close}
+              save={(tile, fresh) => (fresh ? put(tile, editing.box) : run(api.saveTile(page.id, tile)))}
+              remove={() => void remove(page.tiles.find((one) => one.id === editing.tile.id) ?? editing.tile)} move={(to) => void move(editing.tile.id, to)} />
+            : open === "things" ? <Shelf spot={spot !== null} t={t} lift={drag.lift} take={take} />
+            : open === "devices" ? <Devices overview={overview} t={t} run={run} />
+            : <Settings overview={overview} self={self} t={t} run={run} />}
+        </Panel>
+        {canRemove && <div className="bin-here" data-drop="bin" data-over={drag.target?.at === "bin" ? "" : undefined}><Trash2 size={30} strokeWidth={1.7} aria-hidden="true" />{t("binHere")}</div>}
+      </div>
     </div>
   );
 }

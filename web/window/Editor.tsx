@@ -5,11 +5,9 @@ import { useEffect, useState } from "react";
 import { EVERY_BATTERY, limitKey, limitName, PARTS, THIS_PC, type Device, type Part, type Plan } from "../choice";
 import { ICONS, isIcon, Picture } from "../icons";
 import { cap, MODIFIERS, parse, pressed, write, type Combination } from "../keys";
-import { KINDS } from "../tile";
 import { failures, isFailure, type Language } from "../words";
 import { api, type Action, type Page, type Tile } from "./api";
 import type { T } from "./i18n";
-import { fresh, PICTURE } from "./kinds";
 
 const ACTIONS = ["keys", "launch", "url", "program", "lock"] as const;
 /** Keys that many keyboards lack, or that Windows takes before this window sees them. */
@@ -182,7 +180,6 @@ function UsageFields({ of, language, t, pick }: { of: string[]; language: Langua
 
 export function Editor({ tile, page, pages, language, t, run, save, remove, move, close }: {
   tile: Tile; page: Page; pages: readonly Page[]; language: Language; t: T; run: (work: Promise<unknown>) => Promise<boolean>;
-  /** A new one with its kind as it was chosen here. */
   save: (tile: Tile, isNew: boolean) => Promise<boolean>; remove: () => void; move: (page: string) => void; close: () => void;
 }) {
   const [draft, setDraft] = useState(tile);
@@ -203,16 +200,6 @@ export function Editor({ tile, page, pages, language, t, run, save, remove, move
         <h2>{isNew ? t("create") : draft.kind === "button" ? t("edit") : t(`kind.${draft.kind}`)}</h2>
         <IconButton name={t("close")} icon={X} onClick={close} />
       </div>
-      {!isNew && <Actions><Button kind="danger" icon={Trash2} onClick={remove}>{t("remove")}</Button></Actions>}
-      {isNew && (
-        <fieldset className="kinds">
-          <legend>{t("shows")}</legend>
-          {KINDS.map((kind) => {
-            const Icon = PICTURE[kind];
-            return <button key={kind} type="button" aria-pressed={draft.kind === kind} onClick={() => setDraft(fresh(kind, tile.id))}><Icon size={22} strokeWidth={1.7} aria-hidden="true" /><span>{t(`kind.${kind}`)}</span></button>;
-          })}
-        </fieldset>
-      )}
       <Hint>{t(`about.${draft.kind}`)}</Hint>
       {draft.kind === "system" && <PartFields parts={draft.parts} t={t} pick={pick} />}
       {draft.kind === "battery" && <BatteryFields of={draft.of} t={t} pick={pick} />}
@@ -222,6 +209,7 @@ export function Editor({ tile, page, pages, language, t, run, save, remove, move
       {(isNew || draft.kind === "button" || draft.kind === "timer") && <Actions fill><Button kind="primary" onClick={() => void save(isNew ? draft : whole(draft), isNew).then((ok) => { if (ok) close(); })}>{t(isNew ? "add" : "save")}</Button></Actions>}
       {!isNew && pages.length > 1 && <Choice label={t("onPage")} value={page.id} options={pages.map((one, index) => [one.id, String(index + 1)] as const)} onPick={move} />}
       {!isNew && <Hint>{t("sizeHint")}</Hint>}
+      {!isNew && <Actions><Button icon={Trash2} onClick={remove}>{t("remove")}</Button></Actions>}
     </>
   );
 }

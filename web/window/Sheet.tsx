@@ -1,18 +1,24 @@
 /** One page, drawn with the grid it has on a device, so that what is moved and resized here looks the same there. */
 import { Button, Hint, IconButton } from "@noah/ui";
 import { Minus, Plus, Trash2 } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
-import { Picture } from "../icons";
-import { arrange, canBe, COLUMNS, HIGHEST, isWide, landing, places, pulled, ROWS, settle, span, type Box, type Grid, type Room, type Spot } from "../tile";
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
+import type { State } from "../phone/api";
+import { Place } from "../phone/Tiles";
+import { words as phoneWords } from "../phone/words";
+import { arrange, canBe, COLUMNS, HIGHEST, isWide, joined, landing, landingNew, places, pulled, ROWS, settle, SIZES, span, type Box, type Grid, type Room, type Spot } from "../tile";
 import { api, type Overview, type Page, type Screen, type Tile } from "./api";
+import type { Board, Drag } from "./drag";
 import type { T } from "./i18n";
-import { fresh, nameOf, PICTURE } from "./kinds";
+import { nameOf } from "./kinds";
 
 const EDGES = ["e", "s", "se"] as const;
 type Edge = (typeof EDGES)[number];
 const SAVED = "screen";
 /** The padding and border of the drawn device. */
-const FRAME = 28;
+const FRAME = 36;
+/** So near an end of a long page it rolls on. */
+const NEAR = 36;
+const nothing = () => {};
 
 function useRoom() {
   const box = useRef<HTMLDivElement>(null);
@@ -39,12 +45,13 @@ export const pin = (page: Page, { wide, grid }: Lie, at: readonly Box[]) =>
 
 /** An edge being pulled: the grid stays as it was, or the tile would run away from the pointer. */
 interface Pull { index: number; box: Box; from: Box & { px: number; py: number }; grid: Grid }
-/** A tile being dragged, held at this point of it, and where it would land. */
-export interface Held { id: string; grab: { x: number; y: number } }
+/** A new tile that is not kept yet, and where it will go. */
+export interface Draft { tile: Tile; box: Box }
 
-export function Sheet({ overview, page, chosen, t, run, choose, add, remove, lies, held, setHeld }: {
-  overview: Overview; page: Page; chosen: string | undefined; t: T; run: (work: Promise<unknown>) => Promise<boolean>; choose: (tile: Tile) => void;
-  add: (tile: Tile, spot: Spot | null) => void; remove: (tile: Tile) => void; lies: RefObject<Lie | null>; held: Held | null; setHeld: (held: Held | null) => void;
+export function Sheet({ overview, page, chosen, state, t, run, choose, spot, aim, remove, lies, drag, board, draft }: {
+  overview: Overview; page: Page; chosen: string | undefined; state: State; t: T; run: (work: Promise<unknown>) => Promise<boolean>; choose: (tile: Tile) => void;
+  /** The empty cell that waits for something from the shelf. */
+  spot: Spot | null; aim: (spot: Spot) => void; remove: (tile: Tile) => void; lies: RefObject<Lie | null>; drag: Drag; board: RefObject<Board | null>; draft: Draft | null;
 }) {
   const examples: Screen[] = [{ id: "phone", name: t("phone"), width: 372, height: 740 }, { id: "tablet", name: t("tablet"), width: 1156, height: 700 }];
   const screens = [...overview.screens, ...examples];
@@ -56,15 +63,18 @@ export function Sheet({ overview, page, chosen, t, run, choose, add, remove, lie
 
   const [box, area] = useRoom();
   const [pull, setPull] = useState<Pull | null>(null);
-  const [landed, setLanded] = useState<Box | null>(null);
+  const { held, target } = drag;
   const list = useRef<HTMLUListElement>(null);
   const grid = pull?.grid ?? arrange(page.tiles, screen, fixed);
   const at = places(page.tiles, grid.columns, wide ? "wide" : "tall").at;
   const lie: Lie = { wide, grid, at };
   useLayoutEffect(() => { lies.current = lie; });
-  const heldAt = held ? page.tiles.findIndex((tile) => tile.id === held.id) : -1;
+  const heldAt = held ? page.tiles.findIndex((tile) => tile.id === held.tile.id) : -1;
+  const landed = target?.at === "board" ? target.box : null;
+  const coming: Draft | null = held && heldAt < 0 ? landed && { tile: held.tile, box: landed } : draft;
   // What the page will be if it is let go now.
-  const shown = pull && at[pull.index] ? settle(at, pull.index, pull.box, grid.columns) : landed && heldAt >= 0 ? settle(at, heldAt, landed, grid.columns) : at;
+  const shown = pull && at[pull.index] ? settle(at, pull.index, pull.box, grid.columns)
+    : landed && heldAt >= 0 ? settle(at, heldAt, landed, grid.columns) : coming ? joined(at, coming.box, grid.columns) : at;
 
   const scale = Math.max(0.1, Math.min(area.width / screen.width, area.height / screen.height, 1));
   const top = Math.max(0, (screen.height - span(grid.rows, grid.h, grid.gap)) / 2);
@@ -77,27 +87,27 @@ export function Sheet({ overview, page, chosen, t, run, choose, add, remove, lie
   const put = (index: number, to: Box) => run(pin(page, lie, settle(at, index, to, grid.columns)));
   const reshape = (columns: number, rows: number | undefined) => void run(api.shapePage(page.id, wide, columns, rows ?? null, null));
 
-  const drop = {
-    onDragOver: (event: DragEvent) => {
-      const ground = list.current;
-      const size = at[heldAt];
-      if (!held || !ground || !size) return;
-      event.preventDefault();
-      const edge = ground.getBoundingClientRect();
-      const corner = { x: (event.clientX - edge.left) / scale - held.grab.x, y: (event.clientY - edge.top + ground.scrollTop) / scale - held.grab.y - top };
-      const next = landing(corner, size, grid);
-      if (next.x !== landed?.x || next.y !== landed.y) setLanded(next);
-    },
-    onDragLeave: (event: DragEvent) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setLanded(null); },
-    onDrop: (event: DragEvent) => {
-      event.preventDefault();
-      const from = at[heldAt];
-      if (landed && from && (landed.x !== from.x || landed.y !== from.y)) {
-        // Drawn as it was left until the new places have come back.
-        void put(heldAt, landed).then(() => { setLanded(null); setHeld(null); });
-      } else { setLanded(null); setHeld(null); }
-    },
-  };
+  useLayoutEffect(() => {
+    board.current = {
+      land: (x, y, { tile, grab }) => {
+        const ground = list.current;
+        const edge = ground?.parentElement?.getBoundingClientRect();
+        if (!ground || !edge || x < edge.left || x > edge.right || y < edge.top || y > edge.bottom) return null;
+        const inner = ground.getBoundingClientRect();
+        const point = { x: (x - inner.left) / scale, y: (y - inner.top + ground.scrollTop) / scale - top };
+        const size = at[page.tiles.findIndex((one) => one.id === tile.id)];
+        return grab && size ? landing({ x: point.x - grab.x, y: point.y - grab.y }, size, grid) : landingNew(tile.kind, point, at, grid);
+      },
+      roll: (y) => {
+        const ground = list.current;
+        if (!ground) return false;
+        const { top: high, bottom: low } = ground.getBoundingClientRect();
+        const before = ground.scrollTop;
+        if (y < high + NEAR && y > high - NEAR) ground.scrollTop -= 6; else if (y > low - NEAR && y < low + NEAR) ground.scrollTop += 6;
+        return ground.scrollTop !== before;
+      },
+    };
+  });
   const grip = (tile: Tile, index: number, edge: Edge) => ({
     onPointerDown: (event: PointerEvent) => {
       const from = at[index];
@@ -135,8 +145,58 @@ export function Sheet({ overview, page, chosen, t, run, choose, add, remove, lie
   const used = at.reduce((rows, { y, h }) => Math.max(rows, y + h), 1);
   const rowsTo = (rows: number) => ({ disabled: rows < Math.max(ROWS.fewest, used) || rows > ROWS.most, onClick: () => reshape(grid.columns, rows) });
 
+  const phoneT = useMemo(() => phoneWords(overview.language), [overview.language]);
+  /** A tile drawn by the phone's own hand, in the pixels of the phone, and then made smaller. */
+  const look = (tile: Tile, box: Box) => (
+    <div className="look" inert style={{ width: span(box.w, grid.w, grid.gap), height: span(box.h, grid.h, grid.gap), transform: `scale(${scale})` }}>
+      <Place tile={tile.kind === "button" && !tile.label ? { ...tile, label: t("ownButton") } : tile} state={state} paged={false} at={box} grid={grid} t={phoneT} language={overview.language} run={nothing} fail={nothing} />
+    </div>
+  );
+  /** What the pointer carries: as it lay, or as a new one will be. */
+  const carried = (): Box => {
+    const home = at[heldAt];
+    if (home) return home;
+    const [w, h] = held ? SIZES[held.tile.kind][0]! : [1, 1];
+    return landed ?? { x: 0, y: 0, w: Math.min(w, grid.columns), h };
+  };
+  const ghost = held && !drag.dropped ? carried() : null;
+  const cut = ghost && { w: span(ghost.w, grid.w, grid.gap) * scale, h: span(ghost.h, grid.h, grid.gap) * scale };
+  const grab = held?.grab ? { x: held.grab.x * scale, y: held.grab.y * scale } : { x: (cut?.w ?? 0) / 2, y: (cut?.h ?? 0) / 2 };
+  const roomy = screen.width >= 700 && screen.height >= 420;
+
   return (
     <>
+      <div ref={box} className="stage" style={{ "--corner": roomy ? "24px" : "18px", "--soft": `${(roomy ? 24 : 18) * scale}px` } as CSSProperties}>
+        {area.width > 0 && (
+          <div className="device" data-moving={held || pull ? "" : undefined} data-over={landed ? "" : undefined} style={{ width: screen.width * scale, height: screen.height * scale }}>
+            <ul ref={list}>
+              {holes.map(({ x, y }) => (
+                <li key={`${x} ${y}`} className="hole" style={cell({ x, y, w: 1, h: 1 })}>
+                  <button type="button" aria-label={t("addHere", { column: x + 1, row: y + 1 })} title={t("addHereShort")} aria-pressed={spot?.x === x && spot.y === y} tabIndex={-1} onClick={() => aim({ x, y })}><Plus size={18} aria-hidden="true" /></button>
+                </li>
+              ))}
+              {page.tiles.map((tile, index) => {
+                const place = shown[index]!;
+                const name = nameOf(tile, t);
+                return (
+                  <li key={tile.id} style={cell(place)} data-held={index === heldAt ? "" : undefined} data-pulled={pull?.index === index ? "" : undefined} data-chosen={tile.id === chosen ? "" : undefined}>
+                    {look(tile, place)}
+                    <button type="button" className="tile" aria-label={name} title={t("sizeOf", { w: place.w, h: place.h })} aria-pressed={tile.id === chosen} onClick={() => choose(tile)} onKeyDown={keys(tile, index)}
+                      onPointerDown={(event) => {
+                        const edge = event.currentTarget.getBoundingClientRect();
+                        drag.lift(event, { tile, grab: { x: (event.clientX - edge.left) / scale, y: (event.clientY - edge.top) / scale } });
+                      }} />
+                    {EDGES.map((edge) => <span key={edge} className="grip" data-edge={edge} {...grip(tile, index, edge)} />)}
+                    <button type="button" className="bin" aria-label={t("removeOne", { name })} title={t("remove")} onClick={() => remove(tile)}><Trash2 size={15} aria-hidden="true" /></button>
+                    {pull?.index === index && <span className="size">{place.w} × {place.h}</span>}
+                  </li>
+                );
+              })}
+              {coming && !page.tiles.some((tile) => tile.id === coming.tile.id) && <li style={cell(coming.box)} data-held="">{look(coming.tile, coming.box)}</li>}
+            </ul>
+          </div>
+        )}
+      </div>
       <div className="bar">
         <label>{t("screen")} <select value={screen.id} onChange={(event) => { setWanted(event.target.value); localStorage.setItem(SAVED, event.target.value); }}>
           {screens.map(({ id, name, width, height }) => <option key={id} value={id}>{name} {width}×{height}</option>)}
@@ -151,44 +211,12 @@ export function Sheet({ overview, page, chosen, t, run, choose, add, remove, lie
         </span>
         {fixed.columns && <Button title={t("autoHint")} onClick={() => void run(api.shapePage(page.id, wide, null, null, null))}>{t("auto")}</Button>}
       </div>
-      {overview.screens.length === 0 && <Hint>{t("noScreen")}</Hint>}
-      <div ref={box} className="stage">
-        {area.width > 0 && (
-          <div className="device" style={{ width: screen.width * scale, height: screen.height * scale, "--soft": `${Math.max(7, 20 * scale)}px` } as CSSProperties}>
-            <ul ref={list} data-moving={held || pull ? "" : undefined} {...drop}>
-              {holes.map(({ x, y }) => (
-                <li key={`${x} ${y}`} className="hole" style={cell({ x, y, w: 1, h: 1 })}>
-                  <button type="button" aria-label={t("addHere", { column: x + 1, row: y + 1 })} title={t("addHereShort")} tabIndex={-1} onClick={() => add(fresh("button", crypto.randomUUID()), { x, y })}><Plus size={18} aria-hidden="true" /></button>
-                </li>
-              ))}
-              {page.tiles.map((tile, index) => {
-                const place = shown[index]!;
-                const Icon = PICTURE[tile.kind];
-                const low = span(place.h, grid.h, grid.gap) * scale;
-                const picture = Math.min(28, low * 0.42, span(place.w, grid.w, grid.gap) * scale * 0.5);
-                const name = nameOf(tile, t);
-                return (
-                  <li key={tile.id} style={{ ...cell(place), "--text": `${low * 0.24}px` } as CSSProperties} data-held={held?.id === tile.id ? "" : undefined} data-pulled={pull?.index === index ? "" : undefined} data-chosen={tile.id === chosen ? "" : undefined}>
-                    <button type="button" className="tile" data-kind={tile.kind} title={t("sizeOf", { w: place.w, h: place.h })} aria-pressed={tile.id === chosen} onClick={() => choose(tile)} onKeyDown={keys(tile, index)} draggable
-                      onDragStart={(event) => {
-                        event.dataTransfer.effectAllowed = "move";
-                        event.dataTransfer.setData("text/plain", tile.id);
-                        const edge = event.currentTarget.getBoundingClientRect();
-                        setHeld({ id: tile.id, grab: { x: (event.clientX - edge.left) / scale, y: (event.clientY - edge.top) / scale } });
-                      }} onDragEnd={(event) => { if (event.dataTransfer.dropEffect === "none") { setLanded(null); setHeld(null); } }}>
-                      {tile.kind === "button" ? <Picture name={tile.icon} size={picture} /> : <Icon size={picture} strokeWidth={1.7} aria-hidden="true" />}
-                      <span>{name}</span>
-                    </button>
-                    {EDGES.map((edge) => <span key={edge} className="grip" data-edge={edge} {...grip(tile, index, edge)} />)}
-                    <button type="button" className="bin" aria-label={t("removeOne", { name })} title={t("remove")} onClick={() => remove(tile)}><Trash2 size={15} aria-hidden="true" /></button>
-                    {pull?.index === index && <span className="size">{place.w} × {place.h}</span>}
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        )}
-      </div>
+      <Hint>{overview.screens.length === 0 ? `${t("noScreen")} ${t("figures")}` : t("figures")}</Hint>
+      {held && ghost && cut && (
+        <div ref={drag.ghost} className="ghost" data-leaves={target?.at === "bin" ? "" : undefined}>
+          <div style={{ width: cut.w, height: cut.h, left: -grab.x, top: -grab.y, "--soft": `${(roomy ? 24 : 18) * scale}px`, "--corner": roomy ? "24px" : "18px" } as CSSProperties}>{look(held.tile, ghost)}</div>
+        </div>
+      )}
     </>
   );
 }

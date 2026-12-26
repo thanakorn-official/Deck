@@ -21,6 +21,7 @@ use hands::{Failure, ThisPc};
 use noah::{Noah, Program};
 use noah_kit::badge::{self, Mood};
 use noah_kit::selfupdate::{self, After, SelfUpdate, State};
+use noah_kit::together::{self, Order};
 use noah_kit::{HIDDEN_ARG, autostart, card};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -610,11 +611,13 @@ fn show_in_tray(app: &AppHandle) {
         icon
     };
     let _ = tray.set_icon(Some(icon));
-    let _ = tray.set_tooltip(Some(match (count, settings.language) {
+    let text = match (count, settings.language) {
         (0, _) => "Deck".into(),
         (_, Language::Th) => format!("Deck ต่ออยู่ {count} เครื่อง"),
         (_, Language::En) => format!("Deck, connected: {count}"),
-    }));
+    };
+    together::say(&text);
+    let _ = tray.set_tooltip(Some(text));
 }
 
 fn show_window(app: &AppHandle) {
@@ -721,9 +724,13 @@ fn forget_editor() {
 fn main() {
     forget_editor();
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            show_window(app)
-        }))
+        .plugin(tauri_plugin_single_instance::init(
+            |app, args, _| match together::order(&args) {
+                Order::Window => show_window(app),
+                Order::Card(icon) => card::toggle(app, icon),
+                Order::Quit => quit(app),
+            },
+        ))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(SelfUpdate::default())
@@ -790,6 +797,7 @@ fn main() {
                 let _ = left.join();
             });
             tray(app, settings.language)?;
+            together::follow(app, TRAY, "deck");
             let handle = app.clone();
             tauri::async_runtime::spawn(async move {
                 let (deck, links) = (handle.state::<Arc<Deck>>(), handle.state::<Links>());

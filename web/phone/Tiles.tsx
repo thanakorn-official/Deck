@@ -165,14 +165,15 @@ const speed = (kilobytes: number) => (kilobytes < 1000 ? `${kilobytes} KB/s` : `
 type Inside = { w: number; h: number };
 const SIDES = 30;
 const ENDS = 18;
-interface Figure { key: string; name: string; sign?: ReactNode; percent: number | null; full: boolean; note?: string }
+/** `bar` names the colour of the bar: that of a figure, or how it stands. */
+interface Figure { key: string; name: string; bar: string; sign?: ReactNode; percent: number | null; full: boolean; note?: string }
 
 /** Figures with a name, as large as they can be: one fills the tile, many share it. */
 function Figures({ rows, w, h }: Inside & { rows: Figure[] }) {
   const one = rows.length === 1 ? rows[0] : undefined;
   if (one && (h >= 56 || w < 150)) {
     return (
-      <span className="figure" data-full={one.full ? "" : undefined}>
+      <span className="figure" data-bar={one.bar} data-full={one.full ? "" : undefined}>
         <span className="named" data-stacked={w < 96 && h >= 64 ? "" : undefined}>{one.sign}<span>{one.name}</span></span>
         <strong>{one.percent ?? "–"}%</strong>
         {h >= 84 && <span className="ui-track"><span style={{ width: `${one.percent ?? 0}%` }} /></span>}
@@ -184,7 +185,7 @@ function Figures({ rows, w, h }: Inside & { rows: Figure[] }) {
   return (
     <span className="figures" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
       {rows.slice(0, fits).map((row) => (
-        <span key={row.key} className="part" data-full={row.full ? "" : undefined}>
+        <span key={row.key} className="part" data-bar={row.bar} data-full={row.full ? "" : undefined}>
           <span className="named">{row.sign}<span>{row.name}</span></span><b>{row.percent ?? "–"}%</b>
           {tracks && <span className="ui-track"><span style={{ width: `${row.percent ?? 0}%` }} /></span>}
         </span>
@@ -199,7 +200,7 @@ const System = memo(function System({ parts, pc, t, w, h }: Inside & { parts: Pa
   const rows = figures.map((part) => {
     const percent = (part === "disk" ? pc?.disk?.used : pc?.[part]) ?? null;
     const note = part === "disk" && pc?.disk ? t("free", { gigabytes: pc.disk.free }) : undefined;
-    return { key: part, name: t(part), percent, full: (percent ?? 0) >= 90, ...(note && { note }) };
+    return { key: part, bar: part, name: t(part), percent, full: (percent ?? 0) >= 90, ...(note && { note }) };
   });
   return (
     <section className="face system" data-alone={rows.length === 0 ? "" : undefined}>
@@ -236,7 +237,7 @@ const Battery = memo(function Battery({ of, own, devices, t, w, h }: Inside & { 
   }
   const rows = shown.map((device) => {
     const Icon = device.charging ? BatteryCharging : DEVICE[device.kind];
-    return { key: device.id, name: device.name, sign: <Icon size={16} strokeWidth={1.8} aria-hidden="true" />, percent: device.level, full: isLow(device) };
+    return { key: device.id, bar: device.level <= 40 && !device.charging ? "mind" : "fine", name: device.name, sign: <Icon size={16} strokeWidth={1.8} aria-hidden="true" />, percent: device.level, full: isLow(device) };
   });
   return <section className="face"><Figures rows={rows} w={w} h={h} /></section>;
 });
@@ -247,7 +248,7 @@ const metersOf = (plan: Plan, language: Language) =>
 const Usage = memo(function Usage({ of, plans, t, language, w, h }: Inside & { of: string[]; plans: Plan[] | null; t: T; language: Language }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const rows = used(plans ?? [], of, language).map(({ key, plan, name, percent }) => (
-    { key, name, percent, full: percent >= 90, sign: <Logo of={plan.id} name={plan.name} size={16} /> }
+    { key, name, percent, bar: percent >= 70 ? "mind" : "fine", full: percent >= 90, sign: <Logo of={plan.id} name={plan.name} size={16} /> }
   ));
   if (rows.length === 0) return <section className="face usage"><span>{t(plans?.length ? "usageGone" : "usageNone")}</span></section>;
   const close = () => { const box = dialog.current; if (box?.close) box.close(); else box?.removeAttribute("open"); };
