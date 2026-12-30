@@ -1,31 +1,12 @@
-/* What only Deck's window has; everything shared comes from @noah/ui. */
-body { height: 100vh; overflow: hidden; }
-#root { height: 100%; }
-.app { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) clamp(320px, 34vw, 380px); padding-top: 14px; }
-.app[data-carrying], .app[data-carrying] * { cursor: grabbing !important; }
-main { display: flex; flex-direction: column; align-items: center; min-width: 0; overflow-y: auto; padding: 4px 24px 16px; }
-main > .ui-hint { margin-top: 8px; text-align: center; }
-h1 { font-size: 21px; font-weight: 700; }
-h2 { font-size: 19px; font-weight: 700; line-height: 1.3; }
-h3, .shelf h2 { font-size: 15px; font-weight: 600; }
+/* What only Deck's window has; everything shared comes from @noah/ui. The panel lies on a workbench in Deck's colour,
+   as large as it fits, and everything around it stays quiet. */
+html, body, #root { height: 100%; }
+[data-carrying], [data-carrying] * { cursor: grabbing !important; }
+.ui-main > .ui-problem { margin: var(--s-4) var(--s-4) 0; }
+.here { display: inline-flex; align-items: center; gap: var(--s-2); }
+.here::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: light-dark(#28804f, #5cc08a); }
 
-.top { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
-.top > .ui-ask { flex: 1 0 100%; }
-/* A page is known by its map: where things lie, in their colours. */
-.pages { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: 10px; }
-@media (max-width: 860px) { .top > h1 { position: absolute; clip-path: inset(50%); } .pages { margin-left: 0; } }
-.page-tab { display: flex; align-items: center; border-radius: 12px; color: var(--ink-2); }
-.page-tab > button:first-child { min-height: 46px; padding: 5px 14px 5px 8px; border: 0; border-radius: inherit; background: none; color: inherit; font-weight: 500; display: flex; align-items: center; gap: 9px; cursor: pointer; touch-action: none; }
-.page-tab:not([data-open]):hover, .page-tab[data-over] { background: var(--hover); }
-.page-tab[data-open] { background: var(--field); color: var(--ink); }
-.page-tab[data-open] > button:first-child { font-weight: 600; }
-.page-tab[data-over] { outline: 2px solid var(--accent); }
-.page-tab[data-moving] { opacity: .6; }
-.app[data-carrying] .page-tab[data-drop]:not([data-over]) { outline: 1px dashed var(--stone-dark); }
-.away { width: 34px; height: 34px; margin: 0 6px 0 -6px; padding: 0; border: 0; border-radius: var(--round); background: none; color: var(--ink-2); display: grid; place-items: center; cursor: pointer; }
-.away:hover { background: var(--danger-soft); color: var(--danger); }
-.map { width: 24px; height: 34px; padding: 2px; border-radius: 5px; background: var(--sky); }
-.map rect { fill: var(--stone-dark); }
+/* Each kind of widget keeps its colour: on the maps of the pages, on the shelf and in its figures. */
 :is(.map rect, .chip)[data-kind] { --hue: var(--stone-dark); }
 :is(.map rect, .chip):is([data-kind="mic"], [data-kind="input"], [data-kind="battery"]) { --hue: var(--fine); }
 :is(.map rect, .chip):is([data-kind="volume"], [data-kind="output"], [data-kind="system"]) { --hue: var(--sky-blue); }
@@ -33,99 +14,144 @@ h3, .shelf h2 { font-size: 15px; font-weight: 600; }
 :is(.map rect, .chip)[data-kind="usage"] { --hue: var(--violet); }
 :is(.map rect, .chip)[data-kind="timer"] { --hue: var(--gold); }
 :is(.map rect, .chip)[data-kind="clock"] { --hue: var(--ink); }
-.map rect[data-kind] { fill: var(--hue); }
+
+.bench { flex: 1 1 0; min-height: 0; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); gap: var(--s-3); padding: var(--s-3) var(--s-4); }
+.ui-main:has(> .bench) { scrollbar-gutter: auto; overflow: hidden; }
+.bench-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-4); }
+.seen-on { flex: none; display: flex; align-items: center; gap: var(--s-1); max-width: 100%; }
+.seen-on select { max-width: 190px; }
+.bench-foot { display: grid; justify-items: center; gap: var(--s-1); text-align: center; }
+.tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--s-1) var(--s-5); }
+.steps { display: flex; align-items: center; gap: var(--s-1); font-size: var(--t-sm); font-weight: 500; color: var(--ink-2); }
+.steps b { min-width: 2ch; font-weight: 600; text-align: center; color: var(--ink); font-variant-numeric: tabular-nums; }
+
+/* A page is known by its map: where things lie, in their colours. */
+.pages { flex: 1 1 240px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1); }
+.page-tab { display: flex; align-items: center; border-radius: var(--r-control); color: var(--ink-2); }
+.page-tab > button:first-child { min-height: 44px; padding: var(--s-1) var(--s-3) var(--s-1) var(--s-2); border: 0; border-radius: inherit; background: none; color: inherit; font-weight: 500; display: flex; align-items: center; gap: var(--s-2); cursor: pointer; touch-action: none; }
+.page-tab > .ui-button { margin: 0 6px 0 -6px; }
+.page-tab:not([data-open]):hover, .page-tab[data-over] { background: var(--hover); color: var(--ink); }
+.page-tab[data-open] { background: var(--press); color: var(--ink); }
+.page-tab[data-open] > button:first-child { font-weight: 600; cursor: default; }
+.page-tab[data-over] { outline: 2px solid var(--accent); }
+.page-tab[data-moving] { opacity: 0.6; }
+[data-carrying] .page-tab[data-drop]:not([data-over]) { outline: 1px dashed var(--edge); }
+.map { width: 24px; height: 34px; padding: 2px; border-radius: 5px; background: var(--raised); box-shadow: 0 0 0 1px var(--line); }
+.map rect { fill: var(--hue); }
 
 /* The page as it is on the chosen device, only smaller. */
-.bar { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 18px; margin-top: 14px; color: var(--ink-2); font-size: 14px; }
-.bar .ui-button { min-height: 32px; } .bar .ui-button[data-square] { width: 32px; }
-.bar > span { display: flex; align-items: center; gap: 6px; }
-.bar select { max-width: 230px; min-height: 36px; padding: 4px 10px; border: 1px solid var(--line); border-radius: var(--round); color: var(--ink); background: var(--field); font: inherit; }
-.bar b { min-width: 2ch; text-align: center; color: var(--ink); font-variant-numeric: tabular-nums; }
-.stage { flex: 1; width: 100%; min-height: 240px; margin-top: 14px; display: grid; place-items: center; overflow: hidden; }
-.device { position: relative; box-sizing: content-box; padding: 10px; border: 8px solid var(--slab); border-radius: calc(var(--soft) + 18px); background: var(--sky); overflow: hidden; }
+.stage { min-height: 0; display: grid; place-items: center; overflow: hidden; border-radius: var(--r-card); background: color-mix(in oklab, var(--of) light-dark(20%, 24%), var(--raised)); }
+.device { position: relative; box-sizing: content-box; padding: 10px; border: 8px solid var(--slab); border-radius: calc(var(--soft) + 18px); background: var(--ground); overflow: hidden; }
 .device > ul { position: relative; height: 100%; overflow: hidden auto; scrollbar-width: none; }
 .device li { position: absolute; border-radius: var(--soft); }
 /* The others move aside while something is over the page. */
 .device[data-moving] li:not(.hole) { transition: left 160ms ease-out, top 160ms ease-out; }
 .look { position: absolute; top: 0; left: 0; display: flex; transform-origin: 0 0; pointer-events: none; }
 .look > .place { flex: 1; }
+.blank { position: absolute; inset: 0; display: grid; place-items: center; padding: var(--s-5); font-weight: 500; text-align: center; text-wrap: balance; color: var(--ink-2); pointer-events: none; }
 /* Empty cells are quiet until something can go there. */
-.hole > button { width: 100%; height: 100%; padding: 0; border: 1px dashed transparent; border-radius: inherit; background: color-mix(in srgb, var(--line) 38%, transparent); color: var(--ink-2); display: grid; place-items: center; cursor: pointer; transition: background 120ms; }
+.hole > button { width: 100%; height: 100%; padding: 0; border: 1px dashed transparent; border-radius: inherit; background: var(--hover); color: var(--ink-2); display: grid; place-items: center; cursor: pointer; transition: background var(--quick); }
 .hole > button > svg { opacity: 0; }
-.hole > button:is(:hover, :focus-visible, [aria-pressed="true"]) { background: var(--hover); border-color: var(--stone-dark); } .hole > button:is(:hover, :focus-visible, [aria-pressed="true"]) > svg { opacity: 1; }
-.hole > button[aria-pressed="true"] { border: 2px solid var(--accent); color: var(--accent); }
+.hole > button:is(:hover, :focus-visible, [aria-pressed="true"]) { background: var(--press); border-color: var(--edge); }
+.hole > button:is(:hover, :focus-visible, [aria-pressed="true"]) > svg { opacity: 1; }
+.hole > button[aria-pressed="true"] { border: 2px solid var(--accent); color: var(--accent); background: var(--accent-soft); }
 .device[data-moving] .hole > button { border-color: var(--stone-light); }
 /* Where it will lie once it is let go. */
 .device li[data-held]::after { content: ""; position: absolute; inset: 0; border: 2px dashed var(--accent); border-radius: inherit; }
-.device li[data-held] > .look { opacity: .3; } .device li[data-held] > :not(.look) { display: none; }
+.device li[data-held]:not([data-draft]) > .look { opacity: 0.3; }
+.device li[data-held] > :not(.look) { display: none; }
+.device li[data-added] { animation: added 1.5s ease-out; }
+@keyframes added { from, 60% { box-shadow: 0 0 0 3px var(--accent); } to { box-shadow: 0 0 0 3px transparent; } }
 .ghost { position: fixed; top: 0; left: 0; z-index: 10; pointer-events: none; }
-.ghost > div { position: absolute; border-radius: var(--soft); box-shadow: 0 10px 28px rgb(0 0 0 / 28%); transition: transform 140ms ease-out, opacity 140ms; }
-.ghost[data-leaves] > div { transform: scale(.82); opacity: .6; }
+.ghost > div { position: absolute; border-radius: var(--soft); box-shadow: var(--float); transition: transform 140ms ease-out, opacity 140ms; }
+.ghost[data-leaves] > div { transform: scale(0.82); opacity: 0.6; }
 .device li[data-pulled] { z-index: 1; }
-/* Lies over the picture of the tile, to be pressed and dragged. */
+/* Lies over the picture of the widget, to be pressed and dragged. */
 .tile { position: absolute; inset: 0; width: 100%; padding: 0; border: 2px solid transparent; border-radius: inherit; background: none; cursor: grab; touch-action: none; }
-.tile:hover { border-color: var(--stone-dark); }
+.tile:hover { border-color: var(--edge); }
 .tile[aria-pressed="true"], .device li[data-pulled] > .tile { border-color: var(--accent); }
-/* The way to be rid of a tile, on the tile itself. */
-.bin { position: absolute; top: 3px; left: 3px; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: var(--danger); color: var(--panel); display: grid; place-items: center; cursor: pointer; opacity: 0; }
-.device li:is(:hover, :focus-within, [data-chosen]) > .bin { opacity: 1; } .device li[data-pulled] > .bin, [data-moving] .bin { opacity: 0; }
-/* The edges to pull: wider than they look, and over the tile, since the gaps can be narrow. */
+/* The way to be rid of a widget, on the widget itself. */
+.bin { position: absolute; top: 3px; left: 3px; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: var(--cut); color: #fff; display: grid; place-items: center; cursor: pointer; opacity: 0; transition: opacity var(--quick); }
+.device li:is(:hover, :focus-within, [data-chosen]) > .bin { opacity: 1; }
+.device li[data-pulled] > .bin, [data-moving] .bin { opacity: 0; }
+/* The edges to pull: wider than they look, and over the widget, since the gaps can be narrow. */
 .grip { position: absolute; touch-action: none; }
-.grip::after { content: ""; position: absolute; border-radius: 3px; background: var(--accent); opacity: 0; transition: opacity 120ms; }
-.device:not([data-moving]) li:is(:hover, :focus-within) > .grip::after, .device li[data-pulled] > .grip::after { opacity: 1; }
+.grip::after { content: ""; position: absolute; border-radius: 3px; background: var(--accent); opacity: 0; transition: opacity var(--quick); }
+.device:not([data-moving]) li:is(:hover, :focus-within, [data-chosen]) > .grip::after, .device li[data-pulled] > .grip::after { opacity: 1; }
 .grip[data-edge="e"] { inset: 0 -5px 12px auto; width: 15px; cursor: ew-resize; }
 .grip[data-edge="e"]::after { right: 4px; top: calc(50% + 6px); width: 4px; height: min(28px, 50%); transform: translateY(-50%); }
 .grip[data-edge="s"] { inset: auto 12px -5px 0; height: 15px; cursor: ns-resize; }
 .grip[data-edge="s"]::after { bottom: 4px; left: calc(50% + 6px); height: 4px; width: min(28px, 50%); transform: translateX(-50%); }
 .grip[data-edge="se"] { right: -5px; bottom: -5px; width: 19px; height: 19px; cursor: nwse-resize; }
 .grip[data-edge="se"]::after { right: 4px; bottom: 4px; width: 11px; height: 11px; border-radius: 0 0 var(--soft) 0; background: none; border: solid var(--accent); border-width: 0 4px 4px 0; }
-.size { position: absolute; right: 8px; top: 6px; padding: 1px 7px; border-radius: 7px; color: var(--accent-ink); background: var(--accent); font-size: 12.5px; font-weight: 600; pointer-events: none; }
+.size { position: absolute; right: 8px; top: 6px; padding: 1px 7px; border-radius: 7px; color: var(--accent-ink); background: var(--accent); font-size: var(--t-xs); font-weight: 600; pointer-events: none; }
+/* What is carried off the page can be dropped anywhere on the sheet beside it. */
+.bin-here { position: fixed; z-index: 9; border-radius: var(--r-sheet); background: color-mix(in oklab, var(--surface) 94%, transparent); color: var(--ink-2); font-weight: 500; display: grid; place-content: center; justify-items: center; gap: var(--s-3); padding: var(--s-6); text-align: center; }
+.bin-here::before { content: ""; position: absolute; inset: 14px; border: 2px dashed var(--edge); border-radius: var(--r-card); }
+.bin-here[data-over] { background: var(--danger-soft); color: var(--danger); }
+.bin-here[data-over]::before { border-color: var(--danger); }
 
-/* The panel beside the page; what is carried off the page can be dropped anywhere on it. */
-.side { position: relative; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
-.sides { display: flex; gap: 4px; padding: 4px; border-radius: 13px; background: var(--sky); }
-.sides > button { flex: 1 1 auto; min-width: 0; min-height: 38px; padding: 4px 6px; border: 0; border-radius: var(--round); background: none; color: var(--ink-2); font-weight: 500; display: flex; align-items: center; justify-content: center; gap: 7px; cursor: pointer; }
-.sides > button:hover { color: var(--ink); } .sides > button[aria-selected="true"] { background: var(--field); color: var(--ink); }
-.sides i { width: 8px; height: 8px; border-radius: 50%; background: var(--fine); }
-.bin-here { position: absolute; inset: 0; z-index: 3; border-top-left-radius: var(--round-panel); background: color-mix(in srgb, var(--panel) 94%, transparent); color: var(--ink-2); font-weight: 500; display: grid; place-content: center; justify-items: center; gap: 10px; }
-.bin-here::before { content: ""; position: absolute; inset: 16px; border: 2px dashed var(--stone-dark); border-radius: 14px; }
-.bin-here[data-over] { background: var(--danger-soft); color: var(--danger); } .bin-here[data-over]::before { border-color: var(--danger); }
-
-.side > .ui-panel { grid-template-columns: minmax(0, 1fr); }
-@media (max-width: 860px) { .sides > button > svg { display: none; } }
-
-.shelf { display: grid; gap: 18px; }
-.shelf section { gap: 8px; }
-.cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.card { min-height: 52px; padding: 7px 10px 7px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); font-weight: 500; font-size: 14px; line-height: 1.3; text-align: left; display: flex; align-items: center; gap: 10px; cursor: grab; touch-action: pan-y; }
-.card:hover { border-color: var(--stone-dark); }
+/* The shelf */
+.widgets { display: grid; grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); gap: var(--s-2); }
+.widget { min-height: 54px; padding: var(--s-2); border: 1px solid var(--line-2); border-radius: 12px; background: var(--raised); font-size: var(--t-sm); font-weight: 500; line-height: 1.35; text-align: left; display: flex; align-items: center; gap: 10px; cursor: grab; touch-action: pan-y; transition: border-color var(--quick), background var(--quick); }
+.widget:hover { border-color: var(--edge); }
+.widget:active { background: var(--hover); }
+.widget > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .chip { flex: none; width: 34px; height: 34px; border-radius: 10px; background: var(--hue); color: var(--accent-ink); display: grid; place-items: center; }
 
-.ui-panel section { display: grid; gap: 12px; }
-.ui-panel section + section { border-top: 1px solid var(--line); padding-top: 16px; }
-.shelf section + section { border-top: 0; padding-top: 0; }
-.row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.usb { display: grid; justify-items: start; gap: 8px; }
-.usb > .ui-switch { width: 100%; }
-.devices { display: grid; gap: 10px; }
-.devices li { display: flex; align-items: center; gap: 12px; }
-.devices li > span:nth-child(2) { flex: 1; }
-.devices small { display: block; font-size: 13.5px; color: var(--ink-2); }
-figure { position: relative; display: grid; justify-items: start; gap: 10px; }
-figure > .ui-button:first-child { position: absolute; top: 0; right: 0; }
-.version { flex: 1; font-size: 13.5px; color: var(--ink-2); }
-
-.gone { position: fixed; left: 24px; bottom: 20px; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 7px 7px 7px 16px; border-radius: 12px; background: var(--ink); color: var(--panel); }
-.gone > .ui-button { background: none; border-color: transparent; color: inherit; } .gone > .ui-button:hover { background: color-mix(in srgb, var(--panel) 20%, transparent); }
+/* What a widget shows and does */
 .picks { display: flex; flex-wrap: wrap; gap: 6px; }
-.picks legend { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 500; margin-bottom: 6px; }
-.picks .ui-button { min-height: 36px; padding: 4px 13px; font-size: 14px; }
-
-.icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 4px; }
-.icons legend { font-size: 14px; font-weight: 500; margin-bottom: 4px; }
-.icons button { height: 36px; padding: 0; border: 0; border-radius: var(--round); background: none; display: grid; place-items: center; cursor: pointer; }
+.picks legend, .icons legend { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; padding: 0; font-size: var(--t-sm); font-weight: 500; }
+.combo { display: grid; gap: var(--s-4); padding: var(--s-3); border-radius: var(--r-card); background: var(--hover); }
+.keys { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); min-height: 48px; padding: var(--s-1) var(--s-2) var(--s-1) var(--s-3); border: 1px solid var(--line-2); border-radius: var(--r-control); background: var(--raised); }
+.keys > p { font-size: var(--t-sm); color: var(--ink-2); }
+.keys > .ui-keys { flex-wrap: wrap; }
+.keys[data-recording] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.keys[data-recording] > p { font-weight: 500; color: var(--accent); }
+.keys[data-wrong]:not([data-recording]) { border-color: var(--danger); }
+.combo > .ui-field-needed { margin-top: calc(var(--s-3) * -1); }
+.picks + .ui-field-needed { margin-top: 6px; }
+.file { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--s-2); }
+.file > .ui-button { width: 40px; min-height: 40px; margin-top: 25px; }
+.minutes { max-width: 160px; }
+.icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: var(--s-1); }
+.icons legend { margin-bottom: var(--s-1); }
+.icons button { height: 36px; padding: 0; border: 0; border-radius: var(--r-control); background: none; display: grid; place-items: center; cursor: pointer; }
 .icons button:hover { background: var(--hover); }
-.icons button[aria-pressed="true"] { background: var(--ink); color: var(--panel); }
-.combo { display: grid; gap: 8px; }
-.combo .ui-actions > .ui-button { min-height: 34px; padding: 3px 11px; font-size: 14px; }
-.recording { color: var(--accent); font-weight: 500; }
+.icons button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+.more { display: grid; gap: var(--s-3); padding-top: var(--s-4); border-top: 1px solid var(--line); }
+/* Saving stays in reach, however long the form is. */
+.foot { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 0 calc(var(--s-4) * -1); padding: var(--s-3) var(--s-4); background: var(--surface); border-top: 1px solid var(--line); }
+.ui-page:has(.foot) { padding-bottom: 0; }
+
+/* The devices: two ways, side by side where they fit */
+.ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); align-items: start; gap: var(--s-7) var(--s-7); }
+.ways-none { border: 1px dashed var(--line-2); border-radius: var(--r-card); }
+.on-device { flex: 1 0 100%; display: grid; gap: var(--s-3); }
+.how { font-size: var(--t-sm); }
+.how summary { padding-block: var(--s-1); font-weight: 500; border-radius: 6px; }
+.how ol, .invite ol { list-style: decimal; display: grid; gap: var(--s-1); padding-left: 22px; }
+.how ol { margin-top: var(--s-1); color: var(--ink-2); }
+.invite { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--s-4); padding: var(--s-4); border: 1px solid var(--line); border-radius: var(--r-card); background: var(--raised); }
+.invite figcaption { display: grid; gap: var(--s-3); }
+.invite figcaption p { font-size: var(--t-sm); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.invite > .ui-button { position: absolute; top: 6px; right: 6px; }
+.invite > .ui-hint { grid-column: 1 / -1; }
+.invite > .ui-qr { box-shadow: 0 0 0 1px var(--line); }
+@container page (max-width: 460px) { .invite { grid-template-columns: minmax(0, 1fr); justify-items: start; } }
+
+/* In a narrow window the panel comes first and the shelf below it; the window scrolls. */
+@media (max-width: 700px) {
+  .bench { flex: none; }
+  /* As high as the screen on it needs, and never all of the window. */
+  .stage { height: clamp(220px, calc((100cqi - 92px) * var(--shape) + 60px), 62vh); }
+}
+@media (forced-colors: active) {
+  .stage, .device, .map, .keys, .invite { border: 1px solid CanvasText; }
+  .device { border-width: 4px; }
+  .map rect { fill: CanvasText; }
+  .tile { border-color: transparent !important; }
+  .tile:is(:hover, [aria-pressed="true"]) { border: 3px solid Highlight !important; background: none !important; }
+  .grip::after { forced-color-adjust: none; background: Highlight; }
+  .hole > button { border-style: dashed !important; }
+}

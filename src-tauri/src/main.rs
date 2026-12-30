@@ -38,7 +38,7 @@ use std::time::Duration;
 use tauri::async_runtime::JoinHandle;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
 /// The name Windows starts it by when the user signs in. It is the one from before Deck was called only Deck,
@@ -623,26 +623,12 @@ fn show_in_tray(app: &AppHandle) {
 }
 
 fn show_window(app: &AppHandle) {
-    let app = app.clone();
-    // Not on the thread that handles events: making a webview there would wait for itself.
-    tauri::async_runtime::spawn(async move {
-        if let Some(window) = app.get_webview_window("main") {
-            let _ = window.unminimize();
-            let _ = window.show();
-            let _ = window.set_focus();
-            return;
-        }
-        let _ = window::open(|| {
-            WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
-                .title("Deck")
-                .inner_size(1040.0, 760.0)
-                .min_inner_size(760.0, 520.0)
-                .zoom_hotkeys_enabled(true)
-                .center()
-                // Without this, Windows takes the tiles that are dragged inside the page.
-                .disable_drag_drop_handler()
-                .build()
-        });
+    window::show(app, None, |window| {
+        (window.title("Deck"))
+            .inner_size(1080.0, 780.0)
+            .min_inner_size(400.0, 480.0)
+            // Without this, Windows takes the tiles that are dragged inside the page.
+            .disable_drag_drop_handler()
     });
 }
 
@@ -826,6 +812,7 @@ fn main() {
             if card::on_window_event(window, event) {
                 return;
             }
+            window::on_window_event(window, event, || None);
             if let WindowEvent::Destroyed = event {
                 let app = window.app_handle();
                 let deck = app.state::<Arc<Deck>>();

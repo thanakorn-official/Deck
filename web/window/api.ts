@@ -1,3 +1,4 @@
+import type { SelfUpdate } from "@noah/ui";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Device, PageOf, Plan, Sounders, TileOf } from "../choice";
@@ -34,11 +35,6 @@ export interface Overview extends Options {
 }
 export interface Invitation { url: string; dots: boolean[]; size: number; seconds: number }
 export type Problem = "disk" | "button" | "full" | "device" | "install";
-export type SelfUpdate =
-  | { step: "idle" | "checking" | "upToDate" }
-  | { step: "available" | "ready"; version: string; notes: string }
-  | { step: "downloading"; version: string; percent: number }
-  | { step: "failed"; reason: "offline" | "signature" | "install" };
 
 export const api = {
   overview: () => invoke<Overview>("overview"),

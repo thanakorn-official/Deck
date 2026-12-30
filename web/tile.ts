@@ -39,23 +39,24 @@ const meet = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y
 const isFree = (box: Box, taken: readonly (Box | undefined)[]) => !taken.some((one) => one && meet(one, box));
 const lowest = (at: readonly Box[]) => at.reduce((rows, { y, h }) => Math.max(rows, y + h), 0);
 
-/** Where each tile goes: where the user put it, and otherwise to the first gap it fits, row by row. One that is wider
-    than the grid is made as wide. */
+/** The first gap that is large enough, row by row. What is wider than the grid is made as wide. */
+export function gapFor({ w, h }: Size, taken: readonly (Box | undefined)[], columns: number): Box {
+  for (let cell = 0; ; cell++) {
+    const box = { x: cell % columns, y: Math.floor(cell / columns), w: Math.min(w, columns), h };
+    if (box.x + box.w <= columns && isFree(box, taken)) return box;
+  }
+}
+
+/** Where each tile goes: where the user put it, and otherwise to the first gap it fits. */
 export function places(tiles: readonly Placed[], columns: number, lying: "wide" | "tall" = "wide"): { at: Box[]; rows: number } {
   const at: (Box | undefined)[] = tiles.map(() => undefined);
-  const width = ({ w }: Size) => Math.min(w, columns);
   tiles.forEach((tile, index) => {
     const spot = tile[lying];
     if (!spot) return;
     const box = { x: spot[0], y: spot[1], w: spot[2], h: spot[3] };
     if (box.x + box.w <= columns && isFree(box, at)) at[index] = box;
   });
-  tiles.forEach((tile, index) => {
-    for (let cell = 0; !at[index]; cell++) {
-      const box = { x: cell % columns, y: Math.floor(cell / columns), w: width(tile), h: tile.h };
-      if (box.x + box.w <= columns && isFree(box, at)) at[index] = box;
-    }
-  });
+  tiles.forEach((tile, index) => { at[index] ??= gapFor(tile, at, columns); });
   const all = at as Box[];
   return { at: all, rows: lowest(all) };
 }

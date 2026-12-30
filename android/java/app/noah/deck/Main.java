@@ -173,7 +173,7 @@ public final class Main extends Activity {
     }
 
     private int ground() {
-        return Color.parseColor(dark() ? "#28262a" : "#eceaec");
+        return Color.parseColor(dark() ? "#141216" : "#eeecef");
     }
 
     private View waiting() {

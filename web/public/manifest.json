@@ -3,7 +3,7 @@
   "short_name": "Deck",
   "start_url": "/",
   "display": "fullscreen",
-  "background_color": "#28262a",
-  "theme_color": "#28262a",
+  "background_color": "#141216",
+  "theme_color": "#141216",
   "icons": [{ "src": "/icon.png", "sizes": "512x512", "type": "image/png" }]
 }

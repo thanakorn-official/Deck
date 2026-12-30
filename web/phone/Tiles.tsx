@@ -23,6 +23,8 @@ export interface Doing {
 }
 type Common = Doing & { t: T; language: Language };
 const STEP = 2;
+/** Shorter than this, a slider is only its knob, and + and - do better. */
+const SHORTEST = 40;
 
 const SOUNDER: Record<Sounder["shape"], LucideIcon> = { speaker: Speaker, headphones: Headphones, screen: Monitor, mic: Mic };
 
@@ -167,6 +169,8 @@ const Volume = memo(function Volume({ sound, devices, lying, t, run, fail, w, h 
   const from = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const silent = sound?.soundMuted ?? false;
   const place = devices?.length ? chooser("volume", w, h, lying) : null;
+  // What the keys, the figure and the ends leave of the tile: see `.level` and `.slider` in tiles.css.
+  const travel = (lying ? w + SIDES - 52 : h + ENDS - 40) - (lying ? w + SIDES : h + ENDS) * 0.36 - 56;
   const choose = place && <Chooser way="output" devices={devices} named={place === "row"} t={t} run={run} />;
   const less = <Step name={t("down")} icon={Minus} change={() => { if (volume !== null) setVolume(volume - STEP); }} />;
   const at = (event: PointerEvent) => {
@@ -182,7 +186,7 @@ const Volume = memo(function Volume({ sound, devices, lying, t, run, fail, w, h 
           <strong>{volume ?? "–"}</strong>
         </button>
         {/* A finger that goes the other way turns the page, so nothing changes before it is clear where it goes. */}
-        <div className="slider" role="slider" tabIndex={0} aria-label={t("volume")} aria-orientation={lying ? "horizontal" : "vertical"} aria-valuemin={0} aria-valuemax={100} aria-valuenow={volume ?? 0}
+        {travel >= SHORTEST && <div className="slider" role="slider" tabIndex={0} aria-label={t("volume")} aria-orientation={lying ? "horizontal" : "vertical"} aria-valuemin={0} aria-valuemax={100} aria-valuenow={volume ?? 0}
           aria-valuetext={silent ? t("silent") : undefined}
           onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); from.current = { x: event.clientX, y: event.clientY, moved: false }; }}
           onPointerMove={(event) => {
@@ -198,7 +202,7 @@ const Volume = memo(function Volume({ sound, devices, lying, t, run, fail, w, h 
             if (by && volume !== null) { event.preventDefault(); setVolume(volume + by); }
           }}>
           <div ref={track} data-silent={silent ? "" : undefined}><span style={lying ? { width: `${volume ?? 0}%` } : { height: `${volume ?? 0}%` }} /></div>
-        </div>
+        </div>}
       </div>
       {place === "corner" && !lying ? <div className="pair">{less}{choose}</div> : less}
       {(place === "row" || lying) && choose}
@@ -340,7 +344,9 @@ const Battery = memo(function Battery({ of, own, devices, t, w, h }: Inside & { 
     const Icon = device.charging ? BatteryCharging : DEVICE[device.kind];
     return { key: device.id, bar: device.level <= 40 && !device.charging ? "mind" : "fine", name: device.name, sign: <Icon size={16} strokeWidth={1.8} aria-hidden="true" />, percent: device.level, full: isLow(device) };
   });
-  return <section className="face"><Figures rows={rows} w={w} h={h} /></section>;
+  // Where not all of them fit, the one to charge first must not be among those left out.
+  const most = rows.length > list(rows.length, w, h).fits ? [...rows].sort((a, b) => a.percent - b.percent) : rows;
+  return <section className="face"><Figures rows={most} w={w} h={h} /></section>;
 });
 
 const metersOf = (plan: Plan, language: Language) =>
@@ -385,7 +391,7 @@ function ring() {
   }
 }
 
-const Timer = memo(function Timer({ id, minutes, t }: { id: string; minutes: number; t: T }) {
+const Timer = memo(function Timer({ id, minutes, h, t }: { id: string; minutes: number; h: number; t: T }) {
   const full = minutes * 60_000;
   const key = `timer-${id}`;
   const [timer, setTimer] = useState<Count>(() => recall(kept.get(key), full, Date.now()));
@@ -411,7 +417,7 @@ const Timer = memo(function Timer({ id, minutes, t }: { id: string; minutes: num
         set(tapped(timer, full, Date.now()));
       }}>
         <strong>{clockText(ms)}</strong>
-        <span className="ui-track"><span style={{ width: `${(ms / full) * 100}%` }} /></span>
+        {h >= 64 && <span className="ui-track"><span style={{ width: `${(ms / full) * 100}%` }} /></span>}
         <span>{t(timer.step === "over" ? "over" : timer.step === "running" ? "stop" : begun ? "goOn" : "start")}</span>
       </button>
       {begun && <button type="button" className="reset" aria-label={t("reset")} onClick={() => set({ step: "still", left: full })}><RotateCcw size={18} aria-hidden="true" /></button>}
@@ -435,7 +441,7 @@ function Content({ tile, state, paged, lying, tall, w, h, ...common }: Common & 
     case "system": return <System parts={tile.parts} pc={state.pc} t={common.t} w={w} h={h} />;
     case "battery": return <Battery of={tile.of} own={state.pc?.battery ?? null} devices={state.batteries} t={common.t} w={w} h={h} />;
     case "usage": return <Usage of={tile.of} plans={state.usage} t={common.t} language={common.language} w={w} h={h} />;
-    case "timer": return <Timer key={tile.minutes} id={tile.id} minutes={tile.minutes} t={common.t} />;
+    case "timer": return <Timer key={tile.minutes} id={tile.id} minutes={tile.minutes} h={h} t={common.t} />;
   }
 }
 

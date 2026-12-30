@@ -1,17 +1,23 @@
-/** What one tile shows and what a button does. */
-import { Actions, Button, Choice, Field, Hint, IconButton, Keys, Logo, Problem } from "@noah/ui";
+/** What one widget shows and what a button does. What is only picked from a few is on the panel at once; a button is
+    kept when "Save" is pressed, because half of one is of no use. */
+import { Actions, Button, Choice, Dialog, Field, Form, Hint, IconButton, Keys, Logo, Page, Problem } from "@noah/ui";
 import { FolderOpen, Trash2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { EVERY_BATTERY, limitKey, limitName, PARTS, THIS_PC, type Device, type Part, type Plan } from "../choice";
-import { ICONS, isIcon, Picture } from "../icons";
+import { ICON_NAMES, isIcon, Picture } from "../icons";
 import { cap, MODIFIERS, parse, pressed, write, type Combination } from "../keys";
 import { failures, isFailure, type Language } from "../words";
-import { api, type Action, type Page, type Tile } from "./api";
+import { api, type Action, type Page as Sheet, type Tile } from "./api";
 import type { T } from "./i18n";
+import { finished, lacking, type Lack } from "./kinds";
 
 const ACTIONS = ["keys", "launch", "url", "program", "lock"] as const;
 /** Keys that many keyboards lack, or that Windows takes before this window sees them. */
 const SPECIAL = ["MediaTrackPrevious", "MediaPlayPause", "MediaTrackNext", "PrintScreen"] as const;
+const MINUTES = [5, 10, 25, 45] as const;
+const LONGEST = 600;
+/** What is chosen with buttons cannot take the keyboard by itself when it is lacking, as a field does. */
+const CHOOSERS: Partial<Record<Lack, string>> = { keys: ".keys button", program: ".programs button" };
 
 function empty(type: Action["type"]): Action {
   switch (type) {
@@ -23,7 +29,12 @@ function empty(type: Action["type"]): Action {
   }
 }
 
-function Combo({ keys, t, onChange }: { keys: string; t: T; onChange: (keys: string) => void }) {
+/** Some of a few, or one of them, as buttons side by side. */
+function Picks({ label, picture, children }: { label: string; picture?: ReactNode; children: ReactNode }) {
+  return <fieldset className="picks"><legend>{picture}{label}</legend>{children}</fieldset>;
+}
+
+function Combo({ keys, wrong, t, onChange }: { keys: string; wrong: boolean; t: T; onChange: (keys: string) => void }) {
   // Held keys alone are no combination yet, but must not be forgotten while the key is being chosen.
   const [now, setNow] = useState<Combination>(() => parse(keys));
   const [recording, setRecording] = useState(false);
@@ -43,63 +54,72 @@ function Combo({ keys, t, onChange }: { keys: string; t: T; onChange: (keys: str
   const special = SPECIAL.find((name) => name === now.key);
   return (
     <div className="combo">
-      <div className="row">
-        {recording ? <p className="recording" role="status">{t("record")}</p>
-          : now.key ? <Keys keys={[...now.held.map(cap), special ? t(special) : cap(now.key)]} /> : <Hint>{t("noKey")}</Hint>}
-        {recording ? <IconButton name={t("cancel")} icon={X} onClick={() => setRecording(false)} /> : <Button onClick={() => setRecording(true)}>{t("recordStart")}</Button>}
+      <div className="keys" data-recording={recording ? "" : undefined} data-wrong={wrong ? "" : undefined}>
+        {recording ? <p role="status">{t("record")}</p>
+          : now.key ? <Keys keys={[...now.held.map(cap), special ? t(special) : cap(now.key)]} /> : <p>{t("noKey")}</p>}
+        {recording ? <IconButton kind="quiet" name={t("cancel")} icon={X} onClick={() => setRecording(false)} /> : <Button small onClick={() => setRecording(true)}>{t("recordStart")}</Button>}
       </div>
-      <Actions>
+      {wrong && !recording && <p className="ui-field-needed" role="alert">{t("lack.keys")}</p>}
+      <Picks label={t("heldKeys")}>
         {MODIFIERS.map((name) => {
           const held = now.held.includes(name);
-          return <Button key={name} aria-pressed={held} onClick={() => set({ ...now, held: held ? now.held.filter((other) => other !== name) : [...now.held, name] })}>{cap(name)}</Button>;
+          return <Button small key={name} aria-pressed={held} onClick={() => set({ ...now, held: held ? now.held.filter((other) => other !== name) : [...now.held, name] })}>{cap(name)}</Button>;
         })}
-      </Actions>
-      <Hint>{t("media")}</Hint>
-      <Actions>{SPECIAL.map((name) => <Button key={name} aria-pressed={now.key === name} onClick={() => set({ ...now, key: name })}>{t(name)}</Button>)}</Actions>
+      </Picks>
+      <Picks label={t("media")}>{SPECIAL.map((name) => <Button small key={name} aria-pressed={now.key === name} onClick={() => set({ ...now, key: name })}>{t(name)}</Button>)}</Picks>
     </div>
   );
 }
 
-function NoahProgram({ id, t, onPick }: { id: string; t: T; onPick: (id: string, name: string) => void }) {
+function NoahProgram({ id, wrong, t, onPick }: { id: string; wrong: boolean; t: T; onPick: (id: string, name: string) => void }) {
   const [programs, setPrograms] = useState<{ id: string; name: string }[] | null | undefined>(undefined);
   useEffect(() => { void api.noahPrograms().then(setPrograms, () => setPrograms(null)); }, []);
   if (programs === undefined) return null;
   if (!programs?.length) return <Hint>{t(programs ? "noahNone" : "noahAway")}</Hint>;
-  return <Choice label={t("whichProgram")} value={id} options={programs.map((program) => [program.id, program.name] as const)} onPick={(picked) => onPick(picked, programs.find((program) => program.id === picked)?.name ?? "")} />;
+  return (
+    <div className="programs">
+      <Picks label={t("whichProgram")}>{programs.map((program) => <Button small key={program.id} aria-pressed={program.id === id} onClick={() => onPick(program.id, program.name)}>{program.name}</Button>)}</Picks>
+      {wrong && <p className="ui-field-needed" role="alert">{t("lack.program")}</p>}
+    </div>
+  );
 }
 
 type ButtonTile = Extract<Tile, { kind: "button" }>;
 
-function ButtonFields({ draft, saved, language, t, change }: { draft: ButtonTile; saved: Tile; language: Language; t: T; change: (part: Partial<ButtonTile>) => void }) {
-  const [tried, setTried] = useState<{ ok: boolean; text: string } | null>(null);
+function ButtonFields({ draft, before, tried, language, t, change }: {
+  draft: ButtonTile; before: Action | null; tried: boolean; language: Language; t: T; change: (part: Partial<ButtonTile>) => void;
+}) {
+  const [came, setCame] = useState<{ ok: boolean; text: string } | null>(null);
   const { action } = draft;
-  const act = (next: Action) => { setTried(null); change({ action: next }); };
-  const before = saved.kind === "button" ? saved.action : null;
-  const attempt = () => void api.tryAction(action).then(
-    () => setTried({ ok: true, text: t("tried") }),
-    (error: unknown) => setTried({ ok: false, text: failures[language][isFailure(error) ? error : "refused"] }),
+  const lack = tried ? lacking(draft) : null;
+  const act = (next: Action) => { setCame(null); change({ action: next }); };
+  const attempt = () => void api.tryAction((finished(draft) as ButtonTile).action).then(
+    () => setCame({ ok: true, text: t("tried") }),
+    (error: unknown) => setCame({ ok: false, text: failures[language][isFailure(error) ? error : "refused"] }),
   );
+  const toTry = lacking({ ...draft, label: "-" }) === null;
   return (
     <>
-      <Field label={t("label")} value={draft.label} maxLength={40} onChange={(event) => change({ label: event.target.value })} />
-      <fieldset className="icons">
-        <legend>{t("icon")}</legend>
-        {Object.keys(ICONS).map((name) => <button key={name} type="button" aria-label={name} title={name} aria-pressed={draft.icon === name} onClick={() => change({ icon: name })}><Picture name={name} size={20} /></button>)}
-      </fieldset>
-      <Field label={t("emoji")} value={isIcon(draft.icon) ? "" : draft.icon} maxLength={8} onChange={(event) => change({ icon: event.target.value.trim() || "star" })} />
       <Choice label={t("does")} value={action.type} options={ACTIONS.map((kind) => [kind, t(kind)] as const)} onPick={(kind) => act(kind === before?.type ? before : empty(kind))} />
-
-      {action.type === "keys" && <Combo key={saved.id} keys={action.keys} t={t} onChange={(keys) => act({ type: "keys", keys })} />}
+      {action.type === "keys" && <Combo keys={action.keys} wrong={lack === "keys"} t={t} onChange={(keys) => act({ type: "keys", keys })} />}
       {action.type === "launch" && <>
-        <Field label={t("path")} value={action.path} onChange={(event) => act({ ...action, path: event.target.value })} />
-        <Actions><Button icon={FolderOpen} onClick={() => void api.chooseFile().then((path) => { if (path) act({ ...action, path }); })}>{t("choose")}</Button></Actions>
+        <div className="file">
+          <Field label={t("path")} needed={t("lack.path")} value={action.path} onChange={(event) => act({ ...action, path: event.target.value })} />
+          <IconButton name={t("choose")} icon={FolderOpen} onClick={() => void api.chooseFile().then((path) => { if (path) act({ ...action, path }); })} />
+        </div>
         <Field label={t("args")} value={action.args} onChange={(event) => act({ ...action, args: event.target.value })} />
       </>}
-      {action.type === "url" && <Field label={t("address")} hint={t("addressHint")} placeholder="https://" value={action.url} onChange={(event) => act({ type: "url", url: event.target.value })} />}
-      {action.type === "program" && <NoahProgram id={action.id} t={t} onPick={(id, name) => { act({ type: "program", id }); if (!draft.label) change({ label: name }); }} />}
+      {action.type === "url" && <Field label={t("address")} needed={t("lack.url")} inputMode="url" placeholder="youtube.com" value={action.url} onChange={(event) => act({ type: "url", url: event.target.value })} />}
+      {action.type === "program" && <NoahProgram id={action.id} wrong={lack === "program"} t={t} onPick={(id, name) => { act({ type: "program", id }); if (!draft.label) change({ label: name }); }} />}
       {action.type === "lock" && <Hint>{t("lockHint")}</Hint>}
-      <Actions><Button onClick={attempt}>{t("try")}</Button></Actions>
-      {tried && (tried.ok ? <Hint role="status">{tried.text}</Hint> : <Problem close={{ name: t("close"), run: () => setTried(null) }}>{tried.text}</Problem>)}
+      {toTry && <Actions><Button small onClick={attempt}>{t("try")}</Button>{came?.ok && <Hint role="status">{came.text}</Hint>}</Actions>}
+      {came && !came.ok && <Problem close={{ name: t("close"), run: () => setCame(null) }}>{came.text}</Problem>}
+      <Field label={t("label")} needed={t("lack.label")} value={draft.label} maxLength={40} onChange={(event) => change({ label: event.target.value })} />
+      <fieldset className="icons">
+        <legend>{t("icon")}</legend>
+        {ICON_NAMES.map((name) => <button key={name} type="button" aria-label={t(`icon.${name}`)} title={t(`icon.${name}`)} aria-pressed={draft.icon === name} onClick={() => change({ icon: name })}><Picture name={name} size={20} /></button>)}
+      </fieldset>
+      <Field label={t("emoji")} value={isIcon(draft.icon) ? "" : draft.icon} maxLength={8} onChange={(event) => change({ icon: event.target.value.trim() || "star" })} />
     </>
   );
 }
@@ -121,14 +141,13 @@ function useChoices() {
 
 function PartFields({ parts, t, pick }: { parts: Part[]; t: T; pick: Pick }) {
   return (
-    <fieldset className="picks">
-      <legend>{t("shows")}</legend>
+    <Picks label={t("shows")}>
       {PARTS.map((part) => {
         const on = parts.includes(part);
         // In the order they are listed, whichever was pressed first. One has to stay.
-        return <Button key={part} aria-pressed={on} disabled={on && parts.length === 1} onClick={() => { const next = flip(parts, part); pick({ parts: PARTS.filter((one) => next.includes(one)) }); }}>{t(`part.${part}`)}</Button>;
+        return <Button small key={part} aria-pressed={on} disabled={on && parts.length === 1} onClick={() => { const next = flip(parts, part); pick({ parts: PARTS.filter((one) => next.includes(one)) }); }}>{t(`part.${part}`)}</Button>;
       })}
-    </fieldset>
+    </Picks>
   );
 }
 
@@ -143,12 +162,11 @@ function BatteryFields({ of, t, pick }: { of: string[]; t: T; pick: Pick }) {
   const set = (next: string[]) => pick({ of: next.length > 0 ? next : [EVERY_BATTERY] });
   return (
     <>
-      <fieldset className="picks">
-        <legend>{t("whichBattery")}</legend>
-        <Button aria-pressed={every} onClick={() => pick({ of: [EVERY_BATTERY] })}>{t("everyBattery")}</Button>
-        {known.map(({ id, name }) => <Button key={id} aria-pressed={chosen.includes(id)} onClick={() => set(flip(chosen, id))}>{name}</Button>)}
-        {lost.map((id) => <Button key={id} aria-pressed onClick={() => set(flip(chosen, id))}>{t("lostBattery")}</Button>)}
-      </fieldset>
+      <Picks label={t("whichBattery")}>
+        <Button small aria-pressed={every} onClick={() => pick({ of: [EVERY_BATTERY] })}>{t("everyBattery")}</Button>
+        {known.map(({ id, name }) => <Button small key={id} aria-pressed={chosen.includes(id)} onClick={() => set(flip(chosen, id))}>{name}</Button>)}
+        {lost.map((id) => <Button small key={id} aria-pressed onClick={() => set(flip(chosen, id))}>{t("lostBattery")}</Button>)}
+      </Picks>
       {choices && !choices.batteries && <Hint>{t("batteryAway")}</Hint>}
     </>
   );
@@ -159,57 +177,95 @@ function UsageFields({ of, language, t, pick }: { of: string[]; language: Langua
   const plans = (choices?.usage ?? []).filter((plan) => plan.limits.length > 0);
   return (
     <>
-      <fieldset className="picks">
-        <legend>{t("whichPlans")}</legend>
-        <Button aria-pressed={of.length === 0} onClick={() => pick({ of: [] })}>{t("everyPlan")}</Button>
-      </fieldset>
+      <Picks label={t("whichPlans")}><Button small aria-pressed={of.length === 0} onClick={() => pick({ of: [] })}>{t("everyPlan")}</Button></Picks>
       {plans.map((plan) => (
-        <fieldset key={plan.id} className="picks">
-          <legend><Logo of={plan.id} name={plan.name} size={18} /> {plan.name}</legend>
-          <Button aria-pressed={of.includes(plan.id)} onClick={() => pick({ of: flip(of, plan.id) })}>{t("fullest")}</Button>
+        <Picks key={plan.id} label={plan.name} picture={<Logo of={plan.id} name={plan.name} size={18} />}>
+          <Button small aria-pressed={of.includes(plan.id)} onClick={() => pick({ of: flip(of, plan.id) })}>{t("fullest")}</Button>
           {plan.limits.map((limit) => {
             const key = limitKey(plan, limit);
-            return <Button key={key} aria-pressed={of.includes(key)} onClick={() => pick({ of: flip(of, key) })}>{limitName(limit, language)}</Button>;
+            return <Button small key={key} aria-pressed={of.includes(key)} onClick={() => pick({ of: flip(of, key) })}>{limitName(limit, language)}</Button>;
           })}
-        </fieldset>
+        </Picks>
       ))}
       {choices && plans.length === 0 && <Hint>{t(choices.usage ? "usageNone" : "usageAway")}</Hint>}
     </>
   );
 }
 
-export function Editor({ tile, page, pages, language, t, run, save, remove, move, close }: {
-  tile: Tile; page: Page; pages: readonly Page[]; language: Language; t: T; run: (work: Promise<unknown>) => Promise<boolean>;
-  save: (tile: Tile, isNew: boolean) => Promise<boolean>; remove: () => void; move: (page: string) => void; close: () => void;
-}) {
-  const [draft, setDraft] = useState(tile);
-  const saved = page.tiles.find((one) => one.id === tile.id);
-  const isNew = saved === undefined;
-  // Moved or pulled at the edges meanwhile.
-  const { w, h, wide, tall } = saved ?? draft;
-  const whole = (one: Tile): Tile => ({ ...one, w, h, ...(wide && { wide }), ...(tall && { tall }) });
-  // What is only picked from a few is seen on the panel at once; what is typed waits for "Save".
-  const pick: Pick = (part) => {
-    const next = { ...draft, ...part } as Tile;
-    setDraft(next);
-    if (!isNew) void run(api.saveTile(page.id, whole(next)));
+/** The usual lengths, and any other. What is typed counts once the field is left. */
+function TimerFields({ minutes, t, pick }: { minutes: number; t: T; pick: Pick }) {
+  const [text, setText] = useState(String(minutes));
+  const [wrong, setWrong] = useState(false);
+  useEffect(() => { setText(String(minutes)); setWrong(false); }, [minutes]);
+  const settle = () => {
+    const next = Math.round(Number(text));
+    const fine = next >= 1 && next <= LONGEST;
+    setWrong(!fine);
+    if (fine && next !== minutes) pick({ minutes: next });
   };
   return (
     <>
-      <div className="row">
-        <h2>{isNew ? t("create") : draft.kind === "button" ? t("edit") : t(`kind.${draft.kind}`)}</h2>
-        <IconButton name={t("close")} icon={X} onClick={close} />
+      <Picks label={t("length")}>{MINUTES.map((one) => <Button small key={one} aria-pressed={one === minutes} onClick={() => pick({ minutes: one })}>{t("minutes", { count: one })}</Button>)}</Picks>
+      <div className="minutes">
+        <Field label={t("otherLength")} type="number" min={1} max={LONGEST} value={text} aria-invalid={wrong || undefined} onChange={(event) => setText(event.target.value)} onBlur={settle} onKeyDown={(event) => { if (event.key === "Enter") settle(); }} />
       </div>
-      <Hint>{t(`about.${draft.kind}`)}</Hint>
-      {draft.kind === "system" && <PartFields parts={draft.parts} t={t} pick={pick} />}
-      {draft.kind === "battery" && <BatteryFields of={draft.of} t={t} pick={pick} />}
-      {draft.kind === "usage" && <UsageFields of={draft.of} language={language} t={t} pick={pick} />}
-      {draft.kind === "timer" && <Field label={t("minutes")} type="number" min={1} max={600} value={draft.minutes || ""} onChange={(event) => setDraft({ ...draft, minutes: Math.min(600, Math.max(0, Math.round(Number(event.target.value)))) })} />}
-      {draft.kind === "button" && <ButtonFields draft={draft} saved={tile} language={language} t={t} change={(part) => setDraft((before) => (before.kind === "button" ? { ...before, ...part } : before))} />}
-      {(isNew || draft.kind === "button" || draft.kind === "timer") && <Actions fill><Button kind="primary" onClick={() => void save(isNew ? draft : whole(draft), isNew).then((ok) => { if (ok) close(); })}>{t(isNew ? "add" : "save")}</Button></Actions>}
-      {!isNew && pages.length > 1 && <Choice label={t("onPage")} value={page.id} options={pages.map((one, index) => [one.id, String(index + 1)] as const)} onPick={move} />}
-      {!isNew && <Hint>{t("sizeHint")}</Hint>}
-      {!isNew && <Actions><Button icon={Trash2} onClick={remove}>{t("remove")}</Button></Actions>}
+      {wrong && <p className="ui-field-needed" role="alert">{t("lack.minutes")}</p>}
     </>
+  );
+}
+
+export function Editor({ tile, saved, page, pages, language, t, leaving, onChange, onPick, onSave, onRemove, onMove, onClose }: {
+  /** As it is being changed, and as it is kept; a new one is not kept yet. */
+  tile: Tile; saved: Tile | undefined; page: Sheet; pages: readonly Sheet[]; language: Language; t: T;
+  /** The user is on the way to something else, and this is not kept yet. */
+  leaving: { stay: () => void; go: () => void } | null;
+  onChange: (tile: Tile) => void; onPick: (tile: Tile) => void; onSave: (tile: Tile, then?: () => void) => void; onRemove: () => void; onMove: (page: string) => void; onClose: () => void;
+}) {
+  const form = useRef<HTMLFormElement>(null);
+  const [tried, setTried] = useState(false);
+  // The shelf it was pressed on is gone.
+  const isNew = !saved;
+  useEffect(() => { if (isNew) form.current?.querySelector("input")?.focus({ preventScroll: true }); }, [isNew]);
+  const pick: Pick = (part) => onPick({ ...tile, ...part } as Tile);
+  const send = (then?: () => void) => {
+    setTried(true);
+    // Every field says itself what it lacks.
+    form.current?.reportValidity();
+    const lack = lacking(tile);
+    if (!lack) { onSave(finished(tile), then); return; }
+    form.current?.querySelector<HTMLElement>(CHOOSERS[lack] ?? "none")?.focus();
+  };
+  const more = saved && (
+    <div className="more">
+      {pages.length > 1 && <Choice label={t("onPage")} value={page.id} options={pages.map((one, index) => [one.id, String(index + 1)] as const)} onPick={onMove} />}
+      <Hint>{t("sizeHint")}</Hint>
+    </div>
+  );
+  return (
+    <Page title={saved ? t(`kind.${tile.kind}`) : t("create")} lead={t(`about.${tile.kind}`)} close={{ name: t("close"), run: onClose }}>
+      {tile.kind === "button" ? (
+        <Form ref={form} noValidate onSend={() => send()}>
+          <ButtonFields draft={tile} before={saved?.kind === "button" ? saved.action : null} tried={tried} language={language} t={t} change={(part) => onChange({ ...tile, ...part })} />
+          {more}
+          <div className="foot">
+            <Button type="submit" kind="primary">{t(saved ? "save" : "add")}</Button>
+            {saved && <Button kind="quiet" tone="danger" icon={Trash2} onClick={onRemove}>{t("remove")}</Button>}
+          </div>
+        </Form>
+      ) : <>
+        {tile.kind === "system" && <PartFields parts={tile.parts} t={t} pick={pick} />}
+        {tile.kind === "battery" && <BatteryFields of={tile.of} t={t} pick={pick} />}
+        {tile.kind === "usage" && <UsageFields of={tile.of} language={language} t={t} pick={pick} />}
+        {tile.kind === "timer" && <TimerFields minutes={tile.minutes} t={t} pick={pick} />}
+        {more}
+        <Actions><Button icon={Trash2} onClick={onRemove}>{t("remove")}</Button></Actions>
+      </>}
+      {leaving && (
+        <Dialog title={t(saved ? "leaveTitle" : "leaveNew")} text={t(saved ? "leaveText" : "leaveNewText")} close={{ name: t("goOn"), run: leaving.stay }} actions={<>
+          <Button onClick={leaving.go}>{t(saved ? "leaveGo" : "leaveNewGo")}</Button>
+          <Button kind="primary" onClick={() => { leaving.stay(); send(leaving.go); }}>{t(saved ? "save" : "add")}</Button>
+        </>} />
+      )}
+    </Page>
   );
 }

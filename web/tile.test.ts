@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { arrange, canBe, joined, KINDS, landing, landingNew, places, pulled, settle, sizeAt, SIZES } from "./tile";
+import { arrange, canBe, gapFor, joined, KINDS, landing, landingNew, places, pulled, settle, sizeAt, SIZES } from "./tile";
 
 const one = { w: 1, h: 1 };
 /** The first page of a new Deck: 15 cells. */
@@ -113,4 +113,13 @@ test("the others make room for a new tile", () => {
   expect(next[2]).toEqual({ x: 0, y: 0, ...one });
   expect(next[1]).toEqual(at[1]);
   expect(next[0]).toEqual({ x: 0, y: 1, ...one });
+});
+
+test("the first gap that is large enough is found row by row", () => {
+  expect(gapFor(one, [], 3)).toEqual({ x: 0, y: 0, w: 1, h: 1 });
+  const { at } = places(first, 3);
+  expect(gapFor(one, at, 3)).toEqual({ x: 0, y: 5, w: 1, h: 1 });
+  // The gap beside the first is too narrow, so it goes below both.
+  expect(gapFor({ w: 2, h: 1 }, [{ x: 0, y: 0, w: 2, h: 1 }], 3)).toEqual({ x: 0, y: 1, w: 2, h: 1 });
+  expect(gapFor({ w: 6, h: 1 }, [undefined], 3)).toEqual({ x: 0, y: 0, w: 3, h: 1 });
 });

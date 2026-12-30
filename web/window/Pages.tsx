@@ -1,13 +1,15 @@
-/** The pages, each as a small map of what lies on it. Drag one to put it elsewhere, or a tile onto one to move it there. */
-import { Ask, Button, IconButton } from "@noah/ui";
+/** The pages, each as a small map of what lies on it. Drag one to put it elsewhere, or a widget onto one to move it there. */
+import { IconButton } from "@noah/ui";
 import { Plus, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { places } from "../tile";
-import { api, type Page } from "./api";
+import type { Page } from "./api";
 import type { Drag } from "./drag";
 import type { T } from "./i18n";
 
 const FAR = 5;
+/** With more pages than this, a number has to do as their name. */
+const FEW = 4;
 const moved = <V,>(all: readonly V[], from: number, to: number): V[] => {
   const next = all.filter((_, index) => index !== from);
   next.splice(to, 0, all[from]!);
@@ -27,20 +29,15 @@ function Map({ page }: { page: Page }) {
   );
 }
 
-export function Pages({ pages, page, drag, t, run, show }: {
-  pages: Page[]; page: Page; drag: Drag; t: T; run: (work: Promise<unknown>) => Promise<boolean>; show: (page: string) => void;
+export function Pages({ pages, page, drag, t, onShow, onAdd, onMove, onRemove }: {
+  pages: readonly Page[]; page: Page; drag: Drag; t: T;
+  onShow: (page: string) => void; onAdd: () => void; onMove: (page: string, to: number) => Promise<unknown>; onRemove: () => void;
 }) {
-  const [sure, setSure] = useState(false);
   /** The order while a page is dragged. */
   const [order, setOrder] = useState<{ id: string; to: number } | null>(null);
   /** Where the other pages were when one was pressed: they move about, and are not all as wide. */
   const press = useRef<{ x: number; others: DOMRect[] } | null>(null);
   const eat = useRef(false);
-  useEffect(() => setSure(false), [page.id]);
-  const remove = () => {
-    if (page.tiles.length > 0 && !sure) { setSure(true); return; }
-    void run(api.removePage(page.id));
-  };
   const from = order ? pages.findIndex((one) => one.id === order.id) : -1;
   const shown = order && from >= 0 ? moved(pages, from, order.to) : pages;
   const over = drag.target?.at === "page" ? drag.target.id : null;
@@ -65,36 +62,31 @@ export function Pages({ pages, page, drag, t, run, show }: {
       eat.current = true;
       setTimeout(() => { eat.current = false; }, 0);
       if (order.to === from) { setOrder(null); return; }
-      void run(api.movePage(id, order.to)).then(() => setOrder(null));
+      void onMove(id, order.to).then(() => setOrder(null));
     },
     onPointerCancel: () => { press.current = null; setOrder(null); },
     onKeyDown: (event: KeyboardEvent) => {
       const by = event.shiftKey ? ({ ArrowLeft: -1, ArrowRight: 1 } as Record<string, number>)[event.key] : undefined;
       const to = pages.findIndex((one) => one.id === id) + (by ?? 0);
-      if (by && to >= 0 && to < pages.length) { event.preventDefault(); void run(api.movePage(id, to)); }
+      if (by && to >= 0 && to < pages.length) { event.preventDefault(); void onMove(id, to); }
     },
   });
 
   return (
-    <>
-      <nav className="pages" aria-label={t("pages")}>
-        {shown.map((one) => {
-          const number = pages.indexOf(one) + 1;
-          const open = one === page;
-          return (
-            <span key={one.id} className="page-tab" data-open={open ? "" : undefined} data-drop={open ? undefined : "page"} data-page={one.id} data-over={over === one.id ? "" : undefined} data-moving={order?.id === one.id ? "" : undefined}>
-              <button type="button" aria-current={open ? "page" : undefined} title={pages.length > 1 ? t("pageKeys") : undefined} onClick={() => { if (!eat.current && !open) show(one.id); }} {...hold(one.id)}><Map page={one} />{t("page", { number })}</button>
-              {open && pages.length > 1 && <button type="button" className="away" aria-label={t("removePage")} title={t("removePage")} aria-expanded={sure} onClick={remove}><Trash2 size={15} aria-hidden="true" /></button>}
-            </span>
-          );
-        })}
-        <IconButton name={t("addPage")} icon={Plus} onClick={() => { const id = crypto.randomUUID(); void run(api.addPage(id)).then((ok) => { if (ok) show(id); }); }} />
-      </nav>
-      {sure && (
-        <Ask text={t("removePageSure", { count: page.tiles.length })} danger close={{ name: t("close"), run: () => setSure(false) }}>
-          <Button kind="danger" icon={Trash2} onClick={remove}>{t("removePage")}</Button>
-        </Ask>
-      )}
-    </>
+    <nav className="pages" aria-label={t("pages")}>
+      {shown.map((one) => {
+        const number = pages.indexOf(one) + 1;
+        const open = one === page;
+        return (
+          <span key={one.id} className="page-tab" data-open={open ? "" : undefined} data-drop={open ? undefined : "page"} data-page={one.id} data-over={over === one.id ? "" : undefined} data-moving={order?.id === one.id ? "" : undefined}>
+            <button type="button" aria-current={open ? "page" : undefined} aria-label={t("page", { number })} title={pages.length > 1 ? t("pageKeys") : undefined} onClick={() => { if (!eat.current && !open) onShow(one.id); }} {...hold(one.id)}>
+              <Map page={one} /><span>{pages.length > FEW ? number : t("page", { number })}</span>
+            </button>
+            {open && pages.length > 1 && <IconButton small kind="quiet" tone="danger" name={t("removePage")} icon={Trash2} onClick={onRemove} />}
+          </span>
+        );
+      })}
+      <IconButton kind="quiet" name={t("addPage")} icon={Plus} onClick={onAdd} />
+    </nav>
   );
 }
