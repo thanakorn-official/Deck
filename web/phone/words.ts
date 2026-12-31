@@ -1,5 +1,8 @@
 import { translator } from "../words";
 
+/** Never broken over two lines at its hyphen, which a narrow phone would do. */
+const WIFI = "Wi-\u2060Fi";
+
 const th = {
   live: "ไมค์เปิดอยู่", muted: "ปิดไมค์แล้ว", none: "คอมไม่มีไมค์", toMute: "แตะเพื่อปิด", toLive: "แตะเพื่อเปิด",
   volume: "เสียง", up: "เพิ่มเสียง", down: "ลดเสียง", silence: "ปิดเสียง", sound: "เปิดเสียง", silent: "ปิดเสียงอยู่",
@@ -10,8 +13,8 @@ const th = {
   timer: "จับเวลา", start: "แตะเพื่อเริ่ม", stop: "แตะเพื่อพัก", goOn: "แตะเพื่อเดินต่อ", over: "หมดเวลา", reset: "เริ่มใหม่",
   close: "ปิด", theme: "สลับธีมสว่างและมืด", awake: "เปิดหน้าจอค้างไว้", full: "เต็มจอ", page: "หน้า {number}",
   awakeOn: "หน้าจอจะเปิดค้างไว้", awakeOff: "หน้าจอจะดับเองตามปกติ", empty: "หน้านี้ยังว่าง เพิ่มวิดเจ็ตได้ในหน้าต่าง Deck บนคอม",
-  offline: "ต่อกับคอมไม่ได้", offlineHint: "เช็กสาย USB หรือ Wi-Fi และเปิด Deck บนคอม แล้วหน้านี้จะต่อเอง",
-  unpaired: "เครื่องนี้ยังไม่ได้จับคู่", unpairedHint: "เปิด Deck บนคอม ไปที่หน้าอุปกรณ์ กด \"เพิ่มเครื่องผ่าน Wi-Fi\" แล้วสแกน QR ที่ขึ้นมา",
+  offline: "ต่อกับคอมไม่ได้", offlineHint: `เช็กสาย USB หรือ ${WIFI} และเปิด Deck บนคอม แล้วหน้านี้จะต่อเอง`,
+  unpaired: "เครื่องนี้ยังไม่ได้จับคู่", unpairedHint: `เปิด Deck บนคอม ไปที่หน้าอุปกรณ์ กด "เพิ่มเครื่องผ่าน ${WIFI}" แล้วสแกน QR ที่ขึ้นมา`,
   code: "QR นี้ใช้ไม่ได้แล้ว", codeHint: "แต่ละ QR ใช้ได้ครั้งเดียวภายใน 5 นาที สร้างใหม่บนคอมแล้วสแกนอีกครั้ง",
   gone: "ปุ่มนี้ถูกลบไปแล้ว",
 };
@@ -25,8 +28,8 @@ const en: Record<keyof typeof th, string> = {
   timer: "Timer", start: "Tap to start", stop: "Tap to pause", goOn: "Tap to go on", over: "Time is up", reset: "Start over",
   close: "Close", theme: "Switch between light and dark", awake: "Keep the screen on", full: "Full screen", page: "Page {number}",
   awakeOn: "The screen stays on", awakeOff: "The screen turns off as usual", empty: "This page is empty. Add something in Deck's window on the PC.",
-  offline: "Cannot reach the PC", offlineHint: "Check the USB cable or Wi-Fi, and open Deck on the PC. This page reconnects by itself.",
-  unpaired: "This device is not paired", unpairedHint: "Open Deck on the PC, go to Devices, press \"Add a device over Wi-Fi\" and scan the QR code.",
+  offline: "Cannot reach the PC", offlineHint: `Check the USB cable or ${WIFI}, and open Deck on the PC. This page reconnects by itself.`,
+  unpaired: "This device is not paired", unpairedHint: `Open Deck on the PC, go to Devices, press "Add a device over ${WIFI}" and scan the QR code.`,
   code: "This QR code no longer works", codeHint: "Each code works once, within 5 minutes. Make a new one on the PC and scan again.",
   gone: "This button was removed",
 };
