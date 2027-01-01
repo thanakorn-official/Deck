@@ -1,26 +1,24 @@
 /** One page, drawn with the grid it has on a device, so that what is moved and resized here looks the same there. */
 import { Button, Hint, IconButton } from "@noah/ui";
-import { Minus, Plus, Trash2 } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
+import { Minus, Plus, Trash2 } from "@noah/ui/signs";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import type { State } from "../phone/api";
-import { Place } from "../phone/Tiles";
-import { words as phoneWords } from "../phone/words";
 import { arrange, canBe, COLUMNS, HIGHEST, isWide, joined, landing, landingNew, places, pulled, ROWS, settle, SIZES, span, type Box, type Grid, type Room, type Spot } from "../tile";
 import type { Language } from "../words";
 import { api, type Page, type Screen, type Tile } from "./api";
 import type { Board, Drag } from "./drag";
 import type { T } from "./i18n";
 import { nameOf } from "./kinds";
+import { Look } from "./Look";
 
 const EDGES = ["e", "s", "se"] as const;
 type Edge = (typeof EDGES)[number];
-/** The padding and border of the drawn device, and the ground that is left around it. */
-const FRAME = 36 + 24;
+/** The padding and border of the drawn device, its side below it, and the ground that is left around it. */
+const FRAME = 40 + 16;
 /** A smaller widget has no button of its own to remove it: that would lie where the widget is pressed. */
 const SMALL = 60;
 /** So near an end of a long page it rolls on. */
 const NEAR = 36;
-const nothing = () => {};
 
 function useRoom() {
   const box = useRef<HTMLDivElement>(null);
@@ -157,13 +155,7 @@ export function Sheet({ page, screen, note, editing, added, state, language, t, 
   };
   const used = at.reduce((rows, { y, h }) => Math.max(rows, y + h), 1);
 
-  const phoneT = useMemo(() => phoneWords(language), [language]);
-  /** A tile drawn by the phone's own hand, in the pixels of the phone, and then made smaller. */
-  const look = (tile: Tile, box: Box) => (
-    <div className="look" inert style={{ width: span(box.w, grid.w, grid.gap), height: span(box.h, grid.h, grid.gap), transform: `scale(${scale})` }}>
-      <Place tile={tile.kind === "button" && !tile.label ? { ...tile, label: t("ownButton") } : tile} state={state} paged={false} at={box} grid={grid} t={phoneT} language={language} run={nothing} fail={nothing} />
-    </div>
-  );
+  const look = (tile: Tile, box: Box) => <Look tile={tile.kind === "button" && !tile.label ? { ...tile, label: t("ownButton") } : tile} box={box} grid={grid} scale={scale} state={state} language={language} />;
   /** What the pointer carries: as it lay, or as a new one will be. */
   const carried = (): Box => {
     const home = at[heldAt];
@@ -175,11 +167,11 @@ export function Sheet({ page, screen, note, editing, added, state, language, t, 
   const cut = ghost && { w: span(ghost.w, grid.w, grid.gap) * scale, h: span(ghost.h, grid.h, grid.gap) * scale };
   const grab = held?.grab ? { x: held.grab.x * scale, y: held.grab.y * scale } : { x: (cut?.w ?? 0) / 2, y: (cut?.h ?? 0) / 2 };
   const roomy = screen.width >= 700 && screen.height >= 420;
-  const corners = { "--corner": roomy ? "24px" : "18px", "--soft": `${(roomy ? 24 : 18) * scale}px`, "--shape": screen.height / screen.width } as CSSProperties;
+  const corners = { "--corner": roomy ? "20px" : "16px", "--soft": `${(roomy ? 20 : 16) * scale}px`, "--shape": screen.height / screen.width } as CSSProperties;
 
   return (
     <>
-      <div ref={box} className="stage" data-of="deck" style={corners}>
+      <div ref={box} className="stage" style={corners}>
         {area.width > 0 && (
           <div className="device" data-moving={held || pull ? "" : undefined} style={{ width: screen.width * scale, height: screen.height * scale }}>
             <ul ref={list}>
@@ -202,7 +194,7 @@ export function Sheet({ page, screen, note, editing, added, state, language, t, 
                         drag.lift(event, { tile, grab: { x: (event.clientX - edge.left) / scale, y: (event.clientY - edge.top) / scale } });
                       }} />
                     {EDGES.map((edge) => <span key={edge} className="grip" data-edge={edge} {...grip(tile, index, edge)} />)}
-                    {Math.min(seen.width, seen.height) >= SMALL && <button type="button" className="bin" aria-label={t("removeOne", { name })} title={t("remove")} onClick={() => remove(tile)}><Trash2 size={15} aria-hidden="true" /></button>}
+                    {Math.min(seen.width, seen.height) >= SMALL && <button type="button" className="bin" aria-label={t("removeOne", { name })} title={t("remove")} onClick={() => remove(tile)}><Trash2 size={16} aria-hidden="true" /></button>}
                     {pull?.index === index && <span className="size">{place.w} × {place.h}</span>}
                   </li>
                 );

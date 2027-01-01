@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
@@ -49,6 +50,8 @@ public final class Main extends Activity {
     private WebView web;
     private FrameLayout all;
     private View waiting;
+    private TextView title;
+    private TextView hint;
     private SharedPreferences kept;
     /** Goes up to end the search that runs. */
     private volatile int search;
@@ -65,13 +68,13 @@ public final class Main extends Activity {
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         }
         all = new FrameLayout(this);
-        all.setBackgroundColor(ground());
         web = new WebView(this);
-        web.setBackgroundColor(ground());
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
+        // An alarm rings without a tap before it.
+        settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setTextZoom(100);
@@ -80,6 +83,7 @@ public final class Main extends Activity {
         all.addView(web);
         waiting = waiting();
         all.addView(waiting);
+        paint();
         setContentView(all);
         if (Build.VERSION.SDK_INT >= 30) leaveRoomForButtons();
         take(getIntent());
@@ -122,9 +126,7 @@ public final class Main extends Activity {
     @Override
     public void onConfigurationChanged(Configuration now) {
         super.onConfigurationChanged(now);
-        all.setBackgroundColor(ground());
-        waiting.setBackgroundColor(ground());
-        web.setBackgroundColor(ground());
+        paint();
     }
 
     /**
@@ -167,36 +169,47 @@ public final class Main extends Activity {
                 | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
     }
 
+    /** As the device has it, unless the panel was told otherwise. */
     private boolean dark() {
+        String theme = kept.getString("theme", "auto");
+        if (!"auto".equals(theme)) return "dark".equals(theme);
         int night = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
         return night == Configuration.UI_MODE_NIGHT_YES;
     }
 
-    private int ground() {
-        return Color.parseColor(dark() ? "#141216" : "#eeecef");
+    /** In the colours of the panel: packages/ui/tokens.css in NOAH. */
+    private void paint() {
+        int ground = Color.parseColor(dark() ? "#121314" : "#eff1f3");
+        for (View view : new View[] {all, web, waiting}) view.setBackgroundColor(ground);
+        title.setTextColor(Color.parseColor(dark() ? "#f2f3f4" : "#17191c"));
+        hint.setTextColor(Color.parseColor(dark() ? "#b4bac1" : "#4d535a"));
     }
 
     private View waiting() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER);
-        box.setBackgroundColor(ground());
         int dp = Math.round(getResources().getDisplayMetrics().density);
         box.setPadding(32 * dp, 0, 32 * dp, 0);
         ImageView moai = new ImageView(this);
         moai.setImageResource(R.drawable.moai);
         box.addView(moai, new LinearLayout.LayoutParams(150 * dp, 150 * dp));
-        for (int[] line : new int[][] {{R.string.seeking, 22}, {R.string.hint, 15}}) {
-            TextView text = new TextView(this);
-            text.setText(line[0]);
-            text.setTextSize(line[1]);
-            text.setGravity(Gravity.CENTER);
-            text.setTextColor(Color.parseColor("#8a838b"));
-            text.setMaxWidth(420 * dp);
-            text.setPadding(0, 10 * dp, 0, 0);
-            box.addView(text);
-        }
+        title = line(R.string.seeking, 24, dp);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        hint = line(R.string.hint, 16, dp);
+        box.addView(title);
+        box.addView(hint);
         return box;
+    }
+
+    private TextView line(int words, int size, int dp) {
+        TextView text = new TextView(this);
+        text.setText(words);
+        text.setTextSize(size);
+        text.setGravity(Gravity.CENTER);
+        text.setMaxWidth(420 * dp);
+        text.setPadding(0, 10 * dp, 0, 0);
+        return text;
     }
 
     /** Deck says its port, and may bring a Wi-Fi address with a code that lets this phone in once. */
@@ -339,6 +352,15 @@ public final class Main extends Activity {
         @JavascriptInterface
         public void lost() {
             runOnUiThread(() -> seek(null));
+        }
+
+        /** The panel was made light or dark, or left as the device has it: "auto". */
+        @JavascriptInterface
+        public void theme(final String theme) {
+            runOnUiThread(() -> {
+                kept.edit().putString("theme", theme).apply();
+                paint();
+            });
         }
 
         /** There is something to see. */

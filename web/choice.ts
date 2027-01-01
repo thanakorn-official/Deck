@@ -5,15 +5,24 @@ import type { Language } from "./words";
 export const PARTS = ["cpu", "gpu", "memory", "disk", "net"] as const;
 export type Part = (typeof PARTS)[number];
 
+/** A speaker or microphone that a tile belongs to. The name is for while it is unplugged. */
+export interface Gadget { id: string; name: string }
 interface Place<K extends Kind> { id: string; w: number; h: number; wide?: Lying; tall?: Lying; kind: K }
 /** `B` is what else a button has: the phone never hears what it does. */
 export type TileOf<B> =
   | (Place<"button"> & { label: string; icon: string } & B)
-  | (Place<"timer"> & { minutes: number })
+  /** With `at`, `HH:MM`, it rings every day at that time and counts nothing. */
+  | (Place<"timer"> & { minutes: number; at?: string | undefined })
+  | (Place<"note"> & { text: string })
+  /** Without `of` it is about the one in use. */
+  | (Place<"mic"> & { of?: Gadget | undefined })
+  | (Place<"output"> & { of?: Gadget | undefined })
+  | (Place<"input"> & { of?: Gadget | undefined })
   | (Place<"system"> & { parts: Part[] })
   | (Place<"battery"> & { of: string[] })
   | (Place<"usage"> & { of: string[] })
-  | Place<Exclude<Kind, "button" | "timer" | "system" | "battery" | "usage">>;
+  | (Place<"programs"> & { of: string[] })
+  | Place<Exclude<Kind, "button" | "timer" | "note" | "mic" | "output" | "input" | "system" | "battery" | "usage" | "programs">>;
 /** The columns and rows are those the user chose for screens that lie down and that stand up. */
 export interface PageOf<B> { id: string; tiles: TileOf<B>[]; wide?: number; tall?: number; wideRows?: number; tallRows?: number }
 
@@ -64,32 +73,64 @@ export function called(name: string): { title: string; from: string } {
   const [, title, from] = /^(.+?) \((?:\d+- ?)?(.+)\)$/.exec(name) ?? [];
   return title && from ? { title, from } : { title: name, from: "" };
 }
-const ROW = 50;
-const HEADING = 26;
-/** Whether every device has room for a row that a finger can hit, so that none has to be looked for. */
-export const allFit = (count: number, width: number, height: number): boolean => count > 0 && width >= 170 && HEADING + count * ROW <= height;
+/** Names that say what it is, which half of all devices share. */
+const GENERIC = /^((internal |built-in )?(microphone|mic)( array)?|headset( microphone| earphone)?|head(phone|set)s?|earphones?|speakers?|line( in| out)?|digital (output|audio).*|(ชุด)?หูฟัง|ลำโพง|(ชุด)?ไมโครโฟน.*)$/i;
+/** As short as it can be and still tell one from the others. */
+export function shortly(name: string): string {
+  const { title, from } = called(name);
+  return from && GENERIC.test(title) ? from : title;
+}
+const ROW = 54;
+/** Whether every device has room for a key that a finger can hit, so that none has to be looked for. */
+export const allFit = (count: number, width: number, height: number): boolean => count > 0 && width >= 190 && count * ROW <= height;
 
-/** Where a tile of sound offers the other speakers or microphones: in a row of its own with the name of the one in
-    use, as a picture in a corner, or not at all where a finger could not hit it. The slider has to keep its length. */
-export function chooser(kind: "mic" | "volume", width: number, height: number, lying: boolean): "row" | "corner" | null {
-  if (kind === "mic") return width >= 110 && height >= 130 ? "row" : null;
-  if (lying) return height >= 100 && width >= 150 ? "row" : width >= 230 ? "corner" : null;
-  if (width < 80 || height < 130) return null;
-  return width >= 110 && height >= 300 ? "row" : "corner";
+/** Where the volume offers the other speakers: on a key below it, or beside it where the tile lies and is low, or not
+    at all where a finger could not hit it. What the tile is for keeps the most of it. */
+export function chooser(width: number, height: number, lying: boolean): "below" | "beside" | null {
+  if (!lying) return width >= 64 && height >= 190 ? "below" : null;
+  return height >= 130 && width >= 150 ? "below" : width >= 230 ? "beside" : null;
 }
 
-export interface List { columns: number; tracks: boolean; fits: number }
+export interface Bands { columns: number; fits: number }
 const NARROWEST = 104;
-const HIGH = 38;
-const LOW = 25;
-/** How rows of figures go into so many pixels: below each other with a bar if that fits, then side by side, then
-    without the bars. What does not fit even so is left out. */
-export function list(count: number, width: number, height: number): List {
+const HIGH = 33;
+const LOW = 24;
+/** How rows of figures share so many pixels: below each other, side by side, and only then lower than is pleasant.
+    What does not fit even so is left out. */
+export function bands(count: number, width: number, height: number): Bands {
   const most = Math.max(1, Math.min(3, Math.floor(width / NARROWEST)));
-  for (const [high, tracks] of [[HIGH, true], [LOW, false]] as const) {
+  for (const high of [HIGH, LOW]) {
     for (let columns = 1; columns <= most; columns++) {
-      if (Math.ceil(count / columns) * high <= height) return { columns, tracks, fits: count };
+      if (Math.ceil(count / columns) * high <= height) return { columns, fits: count };
     }
   }
-  return { columns: most, tracks: false, fits: Math.max(1, Math.floor(height / LOW)) * most };
+  return { columns: most, fits: Math.max(1, Math.floor(height / LOW)) * most };
 }
+
+/** `unit` is how many pixels one measure of a statue gets. */
+export interface Stands { columns: number; rows: number; unit: number; fits: number }
+/** What the front of a ledge takes of a shelf, where the names are, with some air above the statues. */
+const LEDGE = 42;
+/** The widest and the highest statue there is. */
+const WIDEST = 2.65;
+const HIGHEST_ONE = 3.2;
+/** How statues stand on shelves: as many of them as have room for their names, and then as large as they can be. */
+export function stands(count: number, width: number, height: number): Stands {
+  const highest = Math.max(1, Math.floor(height / 92));
+  const most = Math.max(1, Math.floor(width / 76));
+  let best: Stands = { columns: 1, rows: 1, unit: 0, fits: 0 };
+  for (let columns = 1; columns <= Math.min(most, count); columns++) {
+    const rows = Math.min(highest, Math.ceil(count / columns));
+    const fits = Math.min(count, columns * rows);
+    const unit = Math.min((width / columns - 8) / WIDEST, (height / rows - LEDGE) / HIGHEST_ONE, 48);
+    if (fits > best.fits || (fits === best.fits && unit > best.unit)) best = { columns, rows, unit, fits };
+  }
+  return best;
+}
+
+/** A program of NOAH on this PC. */
+export interface Program { id: string; running: boolean }
+/** A notification of the PC. `logo` is the name of a picture the PC has. */
+export interface Notice { id: number; app: string; logo: string | null; title: string; text: string; at: number }
+/** A window on the PC. `logo` is the name of a picture the PC has. */
+export interface Open { id: string; title: string; front: boolean; small: boolean; logo: string | null }

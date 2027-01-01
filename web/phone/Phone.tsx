@@ -1,20 +1,26 @@
 /** The panel on a phone or tablet: the pages made on the PC, one swipe apart. */
-import { IconButton, Mark, Moai } from "@noah/ui";
-import { Coffee, Maximize, SunMoon } from "lucide-react";
+import { Button, Choice, IconButton, Moai, Switch } from "@noah/ui";
+import { Bell, Maximize, Settings2 } from "@noah/ui/signs";
+import { deck } from "@noah/ui/statues/deck";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { Notice } from "../choice";
 import { arrange, isWide, places, type Room, type Swipe } from "../tile";
 import { failures, isFailure } from "../words";
 import { api, deviceName, Refusal, type Layout, type Page, type State } from "./api";
-import { kept } from "./kept";
+import { readyBell } from "./bell";
+import { useDialog } from "./dialog";
+import { buzz, kept } from "./kept";
 import { connect } from "./live";
-import { Place, type Doing } from "./Tiles";
+import { Banner, NoticeList } from "./notices";
+import { Place } from "./Tiles";
+import type { Doing } from "./tile";
 import { words, type T } from "./words";
 
 type Trouble = "offline" | "unpaired" | "code";
 /** What Deck's own app for Android offers: android/java/app/noah/deck/Main.java. */
-interface App { awake?(on: boolean): void; lost?(): void; ready?(): void }
+interface App { awake?(on: boolean): void; theme?(theme: Theme): void; lost?(): void; ready?(): void }
 const app = (window as unknown as { DeckApp?: App }).DeckApp;
-const UNKNOWN: State = { revision: 0, sound: null, devices: null, pc: null, media: null, usage: null, batteries: null };
+const UNKNOWN: State = { revision: 0, sound: null, devices: null, pc: null, media: null, usage: null, batteries: null, notices: null, programs: null, brightness: null, windows: null };
 
 function useAwake() {
   const can = app !== undefined || "wakeLock" in navigator;
@@ -36,21 +42,36 @@ function useAwake() {
   return [can, on, (value: boolean) => { kept.set("awake", value ? "yes" : "no"); setOn(value); }] as const;
 }
 
+type Theme = "auto" | "light" | "dark";
 function useTheme() {
-  const [theme, setTheme] = useState(() => kept.get("theme"));
-  useEffect(() => { if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme; }, [theme]);
-  return () => {
-    const dark = theme ? theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
-    const next = dark ? "light" : "dark";
-    kept.set("theme", next);
-    setTheme(next);
-  };
+  const [theme, setTheme] = useState<Theme>(() => { const was = kept.get("theme"); return was === "light" || was === "dark" ? was : "auto"; });
+  useEffect(() => { if (theme === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = theme; app?.theme?.(theme); }, [theme]);
+  return [theme, (next: Theme) => { kept.set("theme", next); setTheme(next); }] as const;
+}
+
+/** What belongs to this screen and not to the PC. */
+function Here({ t, close }: { t: T; close: () => void }) {
+  const [canStayAwake, awake, setAwake] = useAwake();
+  const [theme, setTheme] = useTheme();
+  return (
+    <>
+      <h2>{t("here")}</h2>
+      {canStayAwake && <Switch label={t("awake")} hint={t("awakeHint")} on={awake} onChange={setAwake} />}
+      <Choice label={t("theme")} value={theme} options={[["auto", t("auto")], ["light", t("light")], ["dark", t("dark")]]} onPick={setTheme} />
+      <div className="ui-actions">
+        <Button onClick={close}>{t("close")}</Button>
+        {!app && document.fullscreenEnabled && !matchMedia("(display-mode: fullscreen)").matches && (
+          <Button icon={Maximize} onClick={() => { close(); void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()); }}>{t("full")}</Button>
+        )}
+      </div>
+    </>
+  );
 }
 
 /** By this the PC tells two devices of the same name apart. */
 const ME = kept.get("screen") ?? Array.from({ length: 4 }, () => Math.random().toString(36).slice(2, 7).padEnd(5, "0")).join("");
 kept.set("screen", ME);
-type Shared = Doing & { t: T; language: Layout["language"]; state: State; paged: boolean; room: Room };
+type Shared = Doing & { t: T; language: Layout["language"]; state: State; paged: boolean; room: Room; all: () => void };
 
 const Sheet = memo(function Sheet({ page, number, room, ...rest }: Shared & { page: Page; number: number }) {
   const { grid, at } = useMemo(() => {
@@ -120,14 +141,44 @@ function Pager({ pages, swipe, at, onPage, ...rest }: Omit<Shared, "room" | "pag
   );
 }
 
+/** What was just put away here is gone at once, not when the PC has said so. */
+function useNotices(known: Notice[] | null, run: Doing["run"]) {
+  const [gone, setGone] = useState<readonly number[]>([]);
+  // Once the PC does not name them any more, they need not be remembered.
+  useEffect(() => { setGone((before) => { const still = before.filter((id) => known?.some((one) => one.id === id)); return still.length === before.length ? before : still; }); }, [known]);
+  const notices = useMemo(() => known?.filter((one) => !gone.includes(one.id)) ?? null, [known, gone]);
+  const away = useCallback((ids: number[], work: () => Promise<unknown>) => {
+    setGone((before) => [...before, ...ids]);
+    run(work().catch((error: unknown) => { setGone((before) => before.filter((id) => !ids.includes(id))); throw error; }));
+  }, [run]);
+  const notice = useCallback((id: number, act: "open" | "dismiss") => away([id], () => api.notice(id, act)), [away]);
+  const shown = useRef(notices);
+  shown.current = notices;
+  const clear = useCallback(() => { const ids = (shown.current ?? []).map((one) => one.id); away(ids, () => api.clear(ids)); }, [away]);
+
+  // Only what comes while this page is there is news. What was there before waits in the list.
+  const [news, setNews] = useState<Notice | null>(null);
+  const seen = useRef<ReadonlySet<number> | null>(null);
+  useEffect(() => {
+    if (!known) { seen.current = null; return; }
+    const newest = known[0];
+    if (seen.current && newest && !seen.current.has(newest.id)) { setNews(newest); buzz([40, 60, 40]); }
+    seen.current = new Set(known.map((one) => one.id));
+  }, [known]);
+  useEffect(() => {
+    if (!news) return;
+    const timer = setTimeout(() => setNews(null), 7000);
+    return () => clearTimeout(timer);
+  }, [news]);
+  return { notices, notice, clear, news: news && notices?.some((one) => one.id === news.id) ? news : null, over: () => setNews(null) };
+}
+
 export function Phone() {
   const [layout, setLayout] = useState<Layout | null>(null);
   const [state, setState] = useState(UNKNOWN);
   const [trouble, setTrouble] = useState<Trouble | null>(null);
   const [notice, setNotice] = useState("");
   const [page, setPage] = useState(() => Number(kept.get("page")) || 0);
-  const [canStayAwake, awake, setAwake] = useAwake();
-  const switchTheme = useTheme();
   const language = layout?.language ?? (navigator.language.startsWith("th") ? "th" : "en");
   const t = useMemo(() => words(language), [language]);
 
@@ -144,11 +195,18 @@ export function Phone() {
     let stop: (() => void) | undefined;
     let over = false;
     let revision = 0;
+    let version: string | undefined;
     const hear = (part: Partial<State>) => {
       setTrouble(null);
       if (Object.keys(part).length > 0) setState((before) => ({ ...before, ...part }));
       if (part.revision !== undefined && part.revision !== revision) {
-        void api.layout().then((newer) => { revision = newer.revision; if (!over) setLayout(newer); }, (error: unknown) => { lose(error); });
+        void api.layout().then((newer) => {
+          // Deck was updated on the PC, and this page is still the one of before.
+          if (version !== undefined && version !== newer.version) { location.reload(); return; }
+          version = newer.version;
+          revision = newer.revision;
+          if (!over) setLayout(newer);
+        }, (error: unknown) => { lose(error); });
       }
     };
     const begin = async () => {
@@ -182,31 +240,49 @@ export function Phone() {
   }, [language, lose]);
   const run = useCallback((work: Promise<unknown>) => { void work.catch(fail); }, [fail]);
   const turn = useCallback((to: number) => { kept.set("page", String(to)); setPage(to); }, []);
+  // An alarm rings by itself, which a browser only allows once this page was tapped.
+  const rings = layout?.pages.some(({ tiles }) => tiles.some((tile) => tile.kind === "timer" && tile.at)) ?? false;
+  useEffect(() => {
+    if (!rings) return;
+    document.addEventListener("click", readyBell, { once: true });
+    return () => document.removeEventListener("click", readyBell);
+  }, [rings]);
+  const { notices, notice: about, clear, news, over } = useNotices(state.notices, run);
+  const shown = useMemo(() => ({ ...state, notices }), [state, notices]);
+  const { box, open: all, close, shut } = useDialog();
+  const here = useDialog();
 
   if (!layout || trouble === "unpaired" || trouble === "code") {
     if (!trouble) return null;
-    return <main className="alone"><Moai of="deck" size={150} state="ghost" /><h1>{t(trouble)}</h1><p>{t(`${trouble}Hint`)}</p></main>;
+    return <main className="alone"><Moai of={deck} size={170} state="ghost" /><h1>{t(trouble)}</h1><p>{t(`${trouble}Hint`)}</p></main>;
   }
   const { pages } = layout;
   const at = Math.min(page, pages.length - 1);
   return (
     <>
       <header>
-        <Mark of="deck" size={30} />
+        <Moai of={deck} size={40} state={trouble ? "ghost" : "whole"} />
         {pages.length > 1 && (
           <nav>{pages.map(({ id }, index) => <button key={id} type="button" aria-label={t("page", { number: index + 1 })} aria-current={index === at ? "page" : undefined} onClick={() => turn(index)} />)}</nav>
         )}
         <span className="tools">
-          {!app && document.fullscreenEnabled && !matchMedia("(display-mode: fullscreen)").matches && (
-            <IconButton name={t("full")} icon={Maximize} onClick={() => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())} />
-          )}
-          <IconButton name={t("theme")} icon={SunMoon} onClick={switchTheme} />
-          {canStayAwake && <IconButton name={t("awake")} icon={Coffee} aria-pressed={awake} onClick={() => { setAwake(!awake); setNotice(t(awake ? "awakeOff" : "awakeOn")); }} />}
+          <button type="button" className="bell" data-some={notices?.length ? "" : undefined} aria-label={`${t("notices")} ${notices?.length ?? ""}`} onClick={all}><Bell size={21} aria-hidden="true" />{notices && notices.length > 0 && <b>{notices.length}</b>}</button>
+          <IconButton name={t("here")} icon={Settings2} onClick={here.open} />
         </span>
       </header>
       <main data-offline={trouble ? "" : undefined} inert={trouble !== null}>
-        <Pager pages={pages} swipe={layout.swipe} at={at} onPage={turn} t={t} language={language} state={state} run={run} fail={fail} />
+        <Pager pages={pages} swipe={layout.swipe} at={at} onPage={turn} t={t} language={language} state={shown} run={run} fail={fail} notice={about} clear={clear} all={all} />
       </main>
+      {/* The list on the page shows it already. */}
+      {news && !trouble && !pages[at]?.tiles.some(({ kind }) => kind === "notices") && <Banner key={news.id} of={news} t={t} notice={about} onGone={over} />}
+      <dialog ref={here.box} aria-label={t("here")} onClick={here.shut}><Here t={t} close={here.close} /></dialog>
+      <dialog ref={box} className="all" aria-label={t("notices")} onClick={shut}>
+        {notices ? <NoticeList of={notices} t={t} language={language} notice={about} clear={clear} /> : <p className="nothing"><Bell size={26} aria-hidden="true" />{t("noticesOff")}</p>}
+        <div className="ui-actions">
+          <Button onClick={close}>{t("close")}</Button>
+          {!notices && <Button kind="primary" onClick={() => { run(api.open("deck", false)); close(); }}>{t("openDeck")}</Button>}
+        </div>
+      </dialog>
       <div className="notice" role="status">{trouble ? <><strong>{t(trouble)}</strong> {t(`${trouble}Hint`)}</> : notice}</div>
     </>
   );

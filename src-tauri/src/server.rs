@@ -2,8 +2,9 @@
 //! localhost; over Wi-Fi only by devices that were paired with a code from this PC's screen.
 
 use crate::deck::Deck;
-use crate::hands::{Done, Failure};
-use crate::settings::{Action, MOST_SCREENS, Screen, Show};
+use crate::hands::{Act, Done, Failure};
+use crate::live::{address, own_mics};
+use crate::settings::{Action, MOST_SCREENS, OWN, Power, Screen, Show};
 use crate::sound;
 use axum::extract::{DefaultBodyLimit, Path, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
@@ -18,7 +19,7 @@ use std::collections::HashMap;
 use std::convert::Infallible;
 use std::net::SocketAddrV4;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const COOKIE: &str = "deck";
 /// 400 days, the longest that browsers keep one.
@@ -128,19 +129,56 @@ async fn file(State(door): State<Door>, uri: Uri) -> Response {
 }
 
 /// What a phone may see: how the tiles look, never what they do.
-async fn layout(State(door): State<Door>) -> Json<Value> {
-    let revision = door.deck.revision();
-    let settings = door.deck.settings();
-    let mut pages = json!(settings.pages);
-    let tiles = (pages.as_array_mut().into_iter().flatten())
-        .filter_map(|page| page["tiles"].as_array_mut())
-        .flatten();
-    for tile in tiles.filter_map(Value::as_object_mut) {
-        tile.remove("action");
+async fn layout(State(door): State<Door>) -> Response {
+    // The pictures of the programs may have to be drawn first.
+    match blocking(&door.deck, seen).await {
+        Some(seen) => Json(seen).into_response(),
+        None => refuse(StatusCode::INTERNAL_SERVER_ERROR, "refused"),
     }
-    Json(json!({
-        "revision": revision, "language": settings.language, "swipe": settings.swipe, "pages": pages,
-    }))
+}
+
+fn seen(deck: &Deck) -> Value {
+    let revision = deck.revision();
+    let settings = deck.settings();
+    let mut pages = json!(settings.pages);
+    for (page, known) in (pages.as_array_mut().into_iter().flatten()).zip(&settings.pages) {
+        let tiles = page["tiles"].as_array_mut().into_iter().flatten();
+        for (tile, known) in tiles.zip(&known.tiles) {
+            let Show::Button { icon, action, .. } = &known.show else {
+                continue;
+            };
+            if let Some(tile) = tile.as_object_mut() {
+                tile.remove("action");
+                if icon == OWN {
+                    tile.insert("own".into(), own(deck, action));
+                }
+                // What ends the work on this PC is not done by a finger that slipped.
+                if let Action::Power { what } = action
+                    && *what != Power::ScreenOff
+                {
+                    tile.insert("sure".into(), json!(what));
+                }
+            }
+        }
+    }
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    json!({
+        "revision": revision, "version": env!("CARGO_PKG_VERSION"),
+        // By this a phone whose clock goes wrong still knows how long ago something was.
+        "now": now.unwrap_or_default().as_millis() as u64,
+        "language": settings.language, "swipe": settings.swipe, "pages": pages,
+    })
+}
+
+/// What the program of a button looks like.
+fn own(deck: &Deck, action: &Action) -> Value {
+    match action {
+        Action::Program { id } => json!({ "program": id }),
+        Action::Launch { path, .. } => deck
+            .logo(path)
+            .map_or(Value::Null, |name| json!({ "logo": address(&name) })),
+        _ => Value::Null,
+    }
 }
 
 /// How often a phone hears that this PC is still there, and is asked for its pass again.
@@ -187,6 +225,22 @@ async fn art(State(door): State<Door>, Path(name): Path<String>) -> Response {
         .into_response()
 }
 
+/// What a program looks like. The name changes with the picture, so a phone keeps it.
+async fn logo(State(door): State<Door>, Path(name): Path<String>) -> Response {
+    let Some(picture) = door.deck.logos.picture(&name) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let keep = "private, max-age=31536000, immutable";
+    (
+        [
+            (header::CONTENT_TYPE, "image/png"),
+            (header::CACHE_CONTROL, keep),
+        ],
+        picture,
+    )
+        .into_response()
+}
+
 async fn blocking<T: Send + 'static>(
     deck: &Arc<Deck>,
     work: impl FnOnce(&Deck) -> T + Send + 'static,
@@ -224,19 +278,106 @@ async fn press(State(door): State<Door>, Json(Press { id }): Json<Press>) -> Res
 
 /// Does what a button is for.
 pub async fn perform(deck: &Arc<Deck>, action: Action) -> Option<Done> {
-    match action {
-        Action::Program { id } => Some(deck.noah.open(&id).await.map_err(Failure::from)),
-        action => blocking(deck, move |deck| deck.hands.act(&action)).await,
-    }
+    blocking(deck, move |deck| deck.hands.act(&action)).await
 }
 
-async fn mic(State(door): State<Door>) -> Response {
+#[derive(Deserialize)]
+struct Open {
+    program: String,
+    hidden: bool,
+}
+
+/// Opens one of NOAH's programs, which a tile may be waiting for.
+async fn open(State(door): State<Door>, Json(Open { program, hidden }): Json<Open>) -> Response {
+    let open = move |deck: &Deck| deck.hands.open(&program, hidden);
+    done(&door, blocking(&door.deck, open).await)
+}
+
+#[derive(Deserialize)]
+struct One {
+    id: u32,
+    act: Act,
+}
+
+/// What a phone does not get to see it cannot touch either.
+fn shows_notices(door: &Door) -> bool {
+    door.deck.settings().notices == Some(true)
+}
+
+async fn notice(State(door): State<Door>, Json(One { id, act }): Json<One>) -> Response {
+    if !shows_notices(&door) {
+        return refuse(StatusCode::FORBIDDEN, "off");
+    }
     done(
         &door,
-        blocking(&door.deck, |deck| {
-            deck.hands.toggle_mic(deck.settings().past_mic.as_deref())
+        blocking(&door.deck, move |deck| deck.hands.notice(id, act)).await,
+    )
+}
+
+#[derive(Deserialize)]
+struct Clear {
+    ids: Vec<u32>,
+}
+
+/// Puts away those that the phone showed, and not one that came meanwhile.
+async fn clear(State(door): State<Door>, Json(Clear { ids }): Json<Clear>) -> Response {
+    if !shows_notices(&door) {
+        return refuse(StatusCode::FORBIDDEN, "off");
+    }
+    let clear = move |deck: &Deck| {
+        // All of them are tried, whatever happens to one.
+        let done = ids.iter().map(|id| deck.hands.notice(*id, Act::Dismiss));
+        done.fold(Ok(()), Done::and)
+    };
+    done(&door, blocking(&door.deck, clear).await)
+}
+
+#[derive(Deserialize)]
+struct Which {
+    /// The microphone that the tile belongs to, if not to the one in use.
+    of: Option<String>,
+}
+
+async fn mic(State(door): State<Door>, Json(Which { of }): Json<Which>) -> Response {
+    done(
+        &door,
+        blocking(&door.deck, move |deck| {
+            let settings = deck.settings();
+            match of {
+                None => deck.hands.toggle_mic(settings.past_mic.as_deref()),
+                Some(of) if own_mics(&settings).contains(&of) => deck.hands.toggle_this_mic(&of),
+                Some(_) => Err(Failure::Refused),
+            }
         })
         .await,
+    )
+}
+
+#[derive(Deserialize)]
+struct Turn {
+    id: String,
+}
+
+async fn window(State(door): State<Door>, Json(Turn { id }): Json<Turn>) -> Response {
+    done(
+        &door,
+        blocking(&door.deck, move |deck| {
+            // What a phone does not get to see it cannot touch either.
+            let settings = deck.settings();
+            let mut tiles = settings.pages.iter().flat_map(|page| &page.tiles);
+            match tiles.any(|tile| tile.show == Show::Windows) {
+                true => deck.hands.turn_to(&id),
+                false => Err(Failure::Refused),
+            }
+        })
+        .await,
+    )
+}
+
+async fn brightness(State(door): State<Door>, Json(Volume { percent }): Json<Volume>) -> Response {
+    done(
+        &door,
+        blocking(&door.deck, move |deck| deck.hands.set_brightness(percent)).await,
     )
 }
 
@@ -349,12 +490,18 @@ pub fn router(deck: Arc<Deck>, way: Way, port: u16) -> Router {
         .route("/api/layout", get(layout))
         .route("/api/live", get(live))
         .route("/api/art/{name}", get(art))
+        .route("/api/logo/{name}", get(logo))
         .route("/api/press", post(press))
         .route("/api/mic", post(mic))
         .route("/api/speakers", post(speakers))
         .route("/api/device", post(device))
         .route("/api/volume", post(volume))
+        .route("/api/brightness", post(brightness))
+        .route("/api/window", post(window))
         .route("/api/media", post(media))
+        .route("/api/open", post(open))
+        .route("/api/notice", post(notice))
+        .route("/api/clear", post(clear))
         .route("/api/screen", post(screen));
     if way == Way::Wifi {
         router = router.route("/api/pair", post(pair));
@@ -373,7 +520,10 @@ mod tests {
     use crate::hands::Hands;
     use crate::lock;
     use crate::noah::Noah;
+    use crate::notices::Notice;
+    use crate::programs::Program;
     use crate::sound::{Device, Devices, Shape, Sound};
+    use noah_kit::windows_open::Window;
     use reqwest::{Client, Method, RequestBuilder};
     use std::sync::Mutex;
 
@@ -388,11 +538,12 @@ mod tests {
     }
 
     impl Hands for Fake {
-        fn sound(&self, _: Option<&str>) -> Sound {
+        fn sound(&self, _: Option<&str>, mics: &[String]) -> Sound {
             Sound {
                 volume: Some(40),
                 sound_muted: false,
                 mic_muted: Some(true),
+                mics: mics.iter().map(|id| (id.clone(), false)).collect(),
             }
         }
         fn devices(&self) -> Devices {
@@ -409,6 +560,28 @@ mod tests {
         }
         fn toggle_mic(&self, past_mic: Option<&str>) -> Done {
             self.did(past_mic.map_or("mic".into(), |past| format!("mic but not {past}")))
+        }
+        fn toggle_this_mic(&self, id: &str) -> Done {
+            self.did(format!("mic {id}"))
+        }
+        fn brightness(&self) -> Option<u8> {
+            Some(70)
+        }
+        fn set_brightness(&self, percent: u8) -> Done {
+            self.did(format!("brightness {percent}"))
+        }
+        fn windows(&self) -> Vec<Window> {
+            vec![Window {
+                id: "1a".into(),
+                title: "Notes".into(),
+                front: true,
+                small: false,
+                path: "notes.exe".into(),
+                process: 7,
+            }]
+        }
+        fn turn_to(&self, window: &str) -> Done {
+            self.did(format!("window {window}"))
         }
         fn choose(&self, way: sound::Way, id: &str) -> Done {
             if id == "gone" {
@@ -427,6 +600,35 @@ mod tests {
         }
         fn act(&self, action: &Action) -> Done {
             self.did(format!("{action:?}"))
+        }
+        fn programs(&self) -> Vec<Program> {
+            vec![Program {
+                id: "noah",
+                running: true,
+            }]
+        }
+        fn open(&self, program: &str, hidden: bool) -> Done {
+            if program == "none" {
+                return Err(Failure::NotInstalled);
+            }
+            self.did(format!("open {program} {hidden}"))
+        }
+        fn notices(&self) -> Option<Vec<Notice>> {
+            let notice = |id, from: &str| Notice {
+                id,
+                app: "Chat".into(),
+                from: from.into(),
+                title: "Hello".into(),
+                text: String::new(),
+                at: 5,
+            };
+            Some(vec![notice(2, "chat.app"), notice(1, "")])
+        }
+        fn notice(&self, id: u32, act: Act) -> Done {
+            self.did(format!("{act:?} {id}"))
+        }
+        fn logo(&self, path: &str) -> Option<Vec<u8>> {
+            (!path.contains("Update.exe")).then(|| path.as_bytes().to_vec())
         }
     }
 
@@ -505,6 +707,58 @@ mod tests {
         );
     }
 
+    /// Puts a page with these tiles in front of the others.
+    fn lay(test: &Test, tiles: Value) {
+        let page = json!({ "id": "new", "tiles": tiles });
+        let page = serde_json::from_value(page).unwrap();
+        (test.deck)
+            .change(|settings| settings.pages.insert(0, page))
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn only_what_lies_on_a_page_can_be_touched() {
+        let test = Test::new(Way::Usb).await;
+        let mic = |of: &str| test.post("/api/mic", json!({ "of": of }));
+        let window = || test.post("/api/window", json!({ "id": "1a" }));
+        assert_eq!(status(mic("one")).await, 500);
+        assert_eq!(status(window()).await, 500);
+        lay(
+            &test,
+            json!([
+                { "id": "m", "w": 1, "h": 1, "kind": "mic", "of": { "id": "one", "name": "One" } },
+                { "id": "w", "w": 2, "h": 2, "kind": "windows" }]),
+        );
+        assert_eq!(status(mic("one")).await, 204);
+        assert_eq!(status(mic("two")).await, 500);
+        assert_eq!(status(window()).await, 204);
+        let bright = test.post("/api/brightness", json!({ "percent": 50 }));
+        assert_eq!(status(bright).await, 204);
+        assert_eq!(
+            *lock(&test.did.0),
+            ["mic one", "window 1a", "brightness 50"]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_phone_asks_before_it_ends_the_work_on_this_pc() {
+        let test = Test::new(Way::Usb).await;
+        let button = |id: &str, what: &str| {
+            json!({ "id": id, "w": 1, "h": 1, "kind": "button", "label": id, "icon": "power",
+                "action": { "type": "power", "what": what } })
+        };
+        lay(
+            &test,
+            json!([button("off", "shutDown"), button("dark", "screenOff")]),
+        );
+        let seen = test.ask(Method::GET, "/api/layout").send().await.unwrap();
+        let seen: Value = seen.json().await.unwrap();
+        let tiles = &seen["pages"][0]["tiles"];
+        assert_eq!(tiles[0]["sure"], "shutDown");
+        assert_eq!(tiles[1]["sure"], Value::Null);
+        assert_eq!(tiles[0]["action"], Value::Null);
+    }
+
     #[tokio::test]
     async fn a_phone_chooses_the_speaker_and_the_microphone() {
         let test = Test::new(Way::Usb).await;
@@ -533,7 +787,7 @@ mod tests {
             h: 1,
             wide: None,
             tall: None,
-            show: Show::Output,
+            show: Show::Output { of: None },
         };
         (test
             .deck
@@ -548,10 +802,89 @@ mod tests {
     #[tokio::test]
     async fn a_phone_sees_looks_but_no_commands() {
         let test = Test::new(Way::Usb).await;
+        let wear = |settings: &mut crate::settings::Settings| {
+            let tiles = settings.pages[0].tiles.iter_mut();
+            for tile in tiles.filter(|tile| ["vscode", "discord", "lock"].contains(&&*tile.id)) {
+                if let Show::Button { icon, action, .. } = &mut tile.show {
+                    *icon = OWN.into();
+                    if *action == Action::Lock {
+                        *action = Action::Program { id: "chat".into() };
+                    }
+                }
+            }
+        };
+        test.deck.change(wear).unwrap();
         let seen = test.ask(Method::GET, "/api/layout").send().await.unwrap();
         let text = seen.text().await.unwrap();
         assert!(text.contains("Discord") && !text.contains("Update.exe"));
         assert!(text.contains(r#""kind":"mic""#) && text.contains(r#""swipe":"left""#));
+
+        let seen: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(seen["version"], env!("CARGO_PKG_VERSION"));
+        let tiles = seen["pages"][0]["tiles"].as_array().unwrap();
+        let own = |id: &str| &tiles.iter().find(|tile| tile["id"] == id).unwrap()["own"];
+        assert_eq!(*own("lock"), json!({ "program": "chat" }));
+        assert_eq!((own("discord"), own("play")), (&Value::Null, &Value::Null));
+        // The picture is there, under a name that says nothing of where the program is.
+        let logo = own("vscode")["logo"].as_str().unwrap();
+        let picture = test.ask(Method::GET, logo).send().await.unwrap();
+        assert_eq!(picture.headers()["content-type"], "image/png");
+        assert!(picture.text().await.unwrap().contains("Code.exe"));
+        assert_eq!(
+            status(test.ask(Method::GET, "/api/logo/Code.exe")).await,
+            404
+        );
+    }
+
+    #[tokio::test]
+    async fn notifications_are_seen_and_put_away_only_where_the_user_lets_them() {
+        let test = Test::new(Way::Usb).await;
+        tokio::spawn(crate::live::run(test.deck.clone()));
+        let open = || test.post("/api/notice", json!({ "id": 2, "act": "open" }));
+        let clear = || test.post("/api/clear", json!({ "ids": [2, 1] }));
+        let mut answer = test.ask(Method::GET, "/api/live").send().await.unwrap();
+        // With everything else comes nothing of them.
+        let all = hear_all(&mut answer, "sound").await;
+        assert_eq!(all["notices"], Value::Null);
+        assert_eq!((status(open()).await, status(clear()).await), (403, 403));
+
+        test.deck
+            .change(|settings| settings.notices = Some(true))
+            .unwrap();
+        let notices = hear(&mut answer, "notices").await;
+        assert_eq!(
+            (&notices[0]["id"], &notices[1]["id"]),
+            (&json!(2), &json!(1))
+        );
+        assert_eq!(notices[1]["logo"], Value::Null);
+        assert_eq!(notices[0].get("from"), None);
+        let logo = notices[0]["logo"].as_str().unwrap();
+        let picture = test.ask(Method::GET, logo).send().await.unwrap();
+        assert!(picture.text().await.unwrap().ends_with("chat.app"));
+
+        assert_eq!((status(open()).await, status(clear()).await), (204, 204));
+        assert_eq!(*lock(&test.did.0), ["Open 2", "Dismiss 2", "Dismiss 1"]);
+    }
+
+    #[tokio::test]
+    async fn a_phone_opens_what_a_tile_waits_for() {
+        let test = Test::new(Way::Usb).await;
+        tokio::spawn(crate::live::run(test.deck.clone()));
+        let open = |program: &str, hidden: bool| {
+            test.post("/api/open", json!({ "program": program, "hidden": hidden }))
+        };
+        assert_eq!(status(open("noah", true)).await, 204);
+        assert_eq!(*lock(&test.did.0), ["open noah true"]);
+        let failed = open("none", false).send().await.unwrap();
+        assert_eq!(
+            failed.json::<Value>().await.unwrap(),
+            json!({ "error": "notInstalled" })
+        );
+        // NOAH is open by now, but has not said anything yet.
+        let mut answer = test.ask(Method::GET, "/api/live").send().await.unwrap();
+        let all = hear_all(&mut answer, "programs").await;
+        assert_eq!(all["programs"], json!([{ "id": "noah", "running": true }]));
+        assert_eq!(all["usage"], "reading");
     }
 
     #[tokio::test]
@@ -573,15 +906,19 @@ mod tests {
         assert_eq!(screens[0].name, "Tablet");
     }
 
-    /// Reads events until one holds `part`.
     async fn hear(answer: &mut reqwest::Response, part: &str) -> Value {
+        hear_all(answer, part).await[part].take()
+    }
+
+    /// Reads events until one holds `part`.
+    async fn hear_all(answer: &mut reqwest::Response, part: &str) -> Value {
         let wait = Duration::from_secs(5);
         while let Ok(Ok(Some(chunk))) = tokio::time::timeout(wait, answer.chunk()).await {
             for line in String::from_utf8_lossy(&chunk).lines() {
                 let data = line.strip_prefix("data: ").unwrap_or("{}");
                 let event: Value = serde_json::from_str(data).unwrap();
                 if !event[part].is_null() {
-                    return event[part].clone();
+                    return event;
                 }
             }
         }

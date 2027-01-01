@@ -3,14 +3,19 @@
 
 mod adb;
 mod batteries;
+mod brightness;
 mod deck;
 mod gpu;
 mod hands;
 mod keys;
 mod live;
+mod logos;
 mod media;
 mod noah;
+mod notices;
 mod pc;
+mod programs;
+mod quiet;
 mod server;
 mod settings;
 mod sound;
@@ -18,11 +23,12 @@ mod sound;
 use adb::{Adb, App, UsbDevice};
 use deck::{CODE_AGE, Deck};
 use hands::{Failure, ThisPc};
-use noah::{Noah, Program};
+use noah::Noah;
 use noah_kit::badge::{self, Mood};
 use noah_kit::selfupdate::{self, After, SelfUpdate, State};
 use noah_kit::together::{self, Order};
 use noah_kit::{HIDDEN_ARG, autostart, card, window};
+use programs::Program;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use server::Way;
@@ -114,6 +120,10 @@ struct Overview {
     paired: Vec<PairedView>,
     /// A code is on show and no device has used it yet.
     pairing: bool,
+    notices: Option<bool>,
+    quiet: bool,
+    /// Whether Windows lets programs read the notifications.
+    notice_access: bool,
     version: String,
 }
 
@@ -145,6 +155,10 @@ fn overview(app: AppHandle, deck: Known<'_>, links: tauri::State<'_, Links>) -> 
         auto_update: settings.auto_update,
         usb_off: settings.usb_off,
         wifi: settings.wifi,
+        notices: settings.notices,
+        quiet: settings.quiet,
+        // Of no concern while they are not shown.
+        notice_access: settings.notices != Some(true) || notices::may(),
         version: app.package_info().version.to_string(),
     }
 }
@@ -334,6 +348,8 @@ struct Choices {
     /// The devices of the Battery program.
     batteries: Value,
     devices: sound::Devices,
+    /// NOAH's programs on this PC.
+    programs: Vec<Program>,
 }
 
 /// What is known right now. The plans come later when nobody asked for them yet, so the window asks again.
@@ -345,6 +361,7 @@ fn choices(deck: Known<'_>) -> Choices {
         usage: deck.noah.usage(),
         batteries: deck.batteries.read(),
         devices: deck.hands.devices(),
+        programs: deck.hands.programs(),
     }
 }
 
@@ -376,10 +393,23 @@ fn choose_file(app: AppHandle) -> Option<String> {
     Some(dialog.blocking_pick_file()?.to_string())
 }
 
-/// The programs NOAH can open, or none while NOAH is away.
-#[tauri::command]
-async fn noah_programs(deck: Known<'_>) -> Answer<Option<Vec<Program>>> {
-    Ok(deck.noah.programs().await)
+/// The programs of the Start menu.
+#[tauri::command(async)]
+fn apps() -> Vec<noah_kit::apps::App> {
+    noah_kit::apps::apps()
+}
+
+/// What a program looks like, as the address of a picture.
+#[tauri::command(async)]
+fn logo(deck: Known<'_>, path: String) -> Option<String> {
+    let picture = deck.logos.picture(&deck.logo(&path)?)?;
+    Some(noah_kit::apps::address(&picture))
+}
+
+/// Where Windows is told whether programs may read the notifications.
+#[tauri::command(async)]
+fn open_notice_settings() {
+    hands::open_settings("privacy-notifications");
 }
 
 #[tauri::command]
@@ -490,21 +520,27 @@ fn forget(deck: Known<'_>, id: String) -> Answer {
         .map_err(|_| Problem::Disk)
 }
 
-#[tauri::command(async)]
-fn save_options(
-    app: AppHandle,
-    deck: Known<'_>,
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Options {
     keep_running: bool,
     auto_update: bool,
     language: Language,
-) -> Answer {
+    notices: Option<bool>,
+    quiet: bool,
+}
+
+#[tauri::command(async)]
+fn save_options(app: AppHandle, deck: Known<'_>, options: Options) -> Answer {
     deck.change(|settings| {
-        settings.keep_running = keep_running;
-        settings.auto_update = auto_update;
-        settings.language = language;
+        settings.keep_running = options.keep_running;
+        settings.auto_update = options.auto_update;
+        settings.language = options.language;
+        settings.notices = options.notices;
+        settings.quiet = options.quiet;
     })
     .map_err(|_| Problem::Disk)?;
-    if let (Some(tray), Ok(menu)) = (app.tray_by_id(TRAY), tray_menu(&app, language)) {
+    if let (Some(tray), Ok(menu)) = (app.tray_by_id(TRAY), tray_menu(&app, options.language)) {
         let _ = tray.set_menu(Some(menu));
     }
     Ok(())
@@ -714,6 +750,10 @@ fn forget_editor() {
 
 fn main() {
     forget_editor();
+    if std::env::args().any(|arg| arg == quiet::OVER) {
+        quiet::release_here();
+        return;
+    }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(
             |app, args, _| match together::order(&args) {
@@ -739,8 +779,10 @@ fn main() {
             set_swipe,
             try_action,
             choose_file,
+            apps,
+            logo,
+            open_notice_settings,
             choices,
-            noah_programs,
             set_usb,
             open_on_device,
             set_wifi,
@@ -776,11 +818,13 @@ fn main() {
             tauri::async_runtime::spawn(serve(deck.clone(), Way::Usb, settings.port, taken));
             serve_wifi(&deck, &links);
             tauri::async_runtime::spawn(live::run(deck.clone()));
+            tauri::async_runtime::spawn(quiet::run(deck.clone(), || autostart::is_on(PRODUCT)));
             app.manage(deck);
             app.manage(links);
             let leaving = app.clone();
             app.state::<SelfUpdate>().before_install(move || {
                 let app = leaving.clone();
+                quiet::release(&app.state::<Arc<Deck>>().quiet);
                 // On a thread of its own, since this may be called from one that must not wait.
                 let left = std::thread::spawn(move || {
                     tauri::async_runtime::block_on(leave_devices(&app));
@@ -832,7 +876,10 @@ fn main() {
         RunEvent::ExitRequested {
             code: None, api, ..
         } => api.prevent_exit(),
-        RunEvent::Exit => tauri::async_runtime::block_on(leave_devices(app)),
+        RunEvent::Exit => {
+            quiet::release(&app.state::<Arc<Deck>>().quiet);
+            tauri::async_runtime::block_on(leave_devices(app));
+        }
         _ => {}
     });
 }

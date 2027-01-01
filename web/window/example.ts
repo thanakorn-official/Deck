@@ -1,16 +1,16 @@
 /** Figures to fill the page in the window with, so that it looks as it will on a phone. The AI plans, the batteries
     and the speakers are the real ones where they are known. */
 import { useEffect, useState } from "react";
-import { EVERY_BATTERY, THIS_PC, type Device, type Plan, type Sounder, type Sounders } from "../choice";
+import { EVERY_BATTERY, THIS_PC, type Device, type Plan, type Program, type Sounder, type Sounders } from "../choice";
 import type { State } from "../phone/api";
 import { api, type Page } from "./api";
 import type { T } from "./i18n";
 
-type Known = { usage: Plan[] | null; batteries: Device[] | null; devices: Sounders | null };
+type Known = { usage: Plan[] | null; batteries: Device[] | null; devices: Sounders | null; programs: Program[] | null };
 
 /** Asked when the window is opened or comes back to the front: the figures are only there to be looked at. */
 export function useKnown(): Known {
-  const [known, setKnown] = useState<Known>({ usage: null, batteries: null, devices: null });
+  const [known, setKnown] = useState<Known>({ usage: null, batteries: null, devices: null, programs: null });
   useEffect(() => {
     const ask = () => void api.choices().then(setKnown, () => {});
     ask();
@@ -19,6 +19,10 @@ export function useKnown(): Known {
   }, []);
   return known;
 }
+
+/** A cover of no record there is. */
+const COVER = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><defs><linearGradient id="a" x2="0" y2="1"><stop stop-color="#1b2a63"/><stop offset=".5" stop-color="#c2476b"/><stop offset=".72" stop-color="#f6a15a"/></linearGradient></defs><path d="M0 0h300v300H0z" fill="url(#a)"/><circle cx="182" cy="176" r="46" fill="#ffe3a8"/><path d="M0 214q60-46 120-10t104-22 76 6v112H0z" fill="#3a1d4d"/><path d="M0 250q70-30 150 0t150-14v64H0z" fill="#1c0f2b"/></svg>')}`;
+const SOME: readonly Program[] = ["noah", "chat", "microphone", "battery"].map((id) => ({ id, running: id !== "chat" }));
 
 /** A plan as a tile names it, `plan/scope:minutes`, for one that is not known now. */
 function planOf(keys: string[]): Plan {
@@ -34,8 +38,10 @@ export function example(page: Page, known: Known, t: T): State {
   const plans = (known.usage ?? []).filter((plan) => plan.limits.length > 0);
   const batteries = [...(known.batteries ?? [])];
   const wanted = new Set<string>();
+  const mics: Record<string, boolean> = {};
   for (const tile of page.tiles) {
     if (tile.kind === "usage") for (const key of tile.of) if (!plans.some((plan) => key.split("/")[0] === plan.id)) wanted.add(key);
+    if (tile.kind === "mic" && tile.of) mics[tile.of.id] = false;
     if (tile.kind === "battery") {
       for (const id of tile.of) {
         if (id !== THIS_PC && id !== EVERY_BATTERY && batteries.every((device) => device.id !== id)) batteries.push({ id, name: t("lostBattery"), kind: "other", level: 64, charging: false, away: false });
@@ -54,8 +60,12 @@ export function example(page: Page, known: Known, t: T): State {
     input: known.devices?.input.length ? known.devices.input : [some("3", t("someMic"), "mic", true)],
   };
   return {
-    revision: 0, sound: { volume: 42, soundMuted: false, micMuted: false }, devices,
+    revision: 0, sound: { volume: 42, soundMuted: false, micMuted: false, mics }, devices, brightness: 70,
     pc: { cpu: 23, gpu: 71, memory: 58, disk: { used: 64, free: 182 }, down: 2355, up: 120, battery: { level: 76, charging: true } },
-    media: { title: t("someSong"), artist: "", playing: true, art: null }, usage: plans, batteries,
+    media: { title: t("someSong"), artist: t("someBand"), playing: true, art: COVER, length: 200_000, position: 80_000, since: Date.now() }, usage: plans, batteries,
+    // None of the real ones: this window may be seen by others.
+    notices: [1, 2, 3].map((id) => ({ id, app: t("someApp"), logo: null, title: t("someTitle"), text: t("someText"), at: Date.now() - id * 9e5 })),
+    windows: [1, 2, 3].map((id) => ({ id: String(id), title: t("someWindow"), front: id === 1, small: id === 3, logo: null })),
+    programs: known.programs?.length ? known.programs : [...SOME],
   };
 }

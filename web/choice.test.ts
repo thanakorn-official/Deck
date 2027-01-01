@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { allFit, called, chooser, batteries, limitKey, limitName, list, used, type Device, type Plan } from "./choice";
+import { allFit, bands, batteries, called, chooser, limitKey, limitName, shortly, stands, used, type Device, type Plan } from "./choice";
 
 const limit = (usedPercent: number, minutes: number | null = 300, scope: string | null = null) => ({ usedPercent, minutes, scope, resetsAt: null });
 const claude: Plan = { id: "claude", name: "Claude Code", limits: [limit(20), limit(60, 10080)] };
@@ -31,24 +31,36 @@ test("batteries are this PC's own and those that Battery knows", () => {
   expect(ids(["pc"])).toEqual(["pc"]);
 });
 
-test("the volume and the microphone have a place to choose the device where a finger can hit it", () => {
-  expect(chooser("mic", 250, 230, false)).toBe("row");
-  expect(chooser("mic", 80, 90, false)).toBeNull();
-  // High enough: a row of its own. Else beside the key below, so that the slider keeps its length.
-  expect(chooser("volume", 180, 440, false)).toBe("row");
-  expect(chooser("volume", 87, 214, false)).toBe("corner");
-  expect(chooser("volume", 60, 214, false)).toBeNull();
-  expect(chooser("volume", 340, 121, true)).toBe("row");
-  expect(chooser("volume", 213, 121, true)).toBe("row");
-  expect(chooser("volume", 440, 76, true)).toBe("corner");
-  expect(chooser("volume", 190, 76, true)).toBeNull();
+test("the volume has a place to choose the speaker where a finger can hit it", () => {
+  // Below the fader, as long as that keeps its length.
+  expect(chooser(115, 220, false)).toBe("below");
+  expect(chooser(115, 150, false)).toBeNull();
+  // Lying, it is the height that runs out first.
+  expect(chooser(370, 220, true)).toBe("below");
+  expect(chooser(370, 105, true)).toBe("beside");
+  expect(chooser(200, 105, true)).toBeNull();
 });
 
-test("rows get narrower before they lose their bars, and only then are some left out", () => {
-  expect(list(2, 110, 90)).toEqual({ columns: 1, tracks: true, fits: 2 });
-  expect(list(4, 240, 90)).toEqual({ columns: 2, tracks: true, fits: 4 });
-  expect(list(3, 110, 90)).toEqual({ columns: 1, tracks: false, fits: 3 });
-  expect(list(9, 110, 90)).toEqual({ columns: 1, tracks: false, fits: 3 });
+test("figures go side by side before they get low, and only then are some left out", () => {
+  expect(bands(2, 115, 105)).toEqual({ columns: 1, fits: 2 });
+  expect(bands(4, 240, 105)).toEqual({ columns: 2, fits: 4 });
+  expect(bands(4, 115, 105)).toEqual({ columns: 1, fits: 4 });
+  expect(bands(9, 115, 105)).toEqual({ columns: 1, fits: 4 });
+});
+
+test("the statues stand as large as they can be, and all of them if they fit", () => {
+  const how = (count: number, width: number, height: number) => { const { columns, rows, fits } = stands(count, width, height); return [columns, rows, fits]; };
+  expect(how(8, 370, 220)).toEqual([4, 2, 8]);
+  // High enough for four shelves, but then they would be small.
+  expect(how(8, 560, 500)).toEqual([4, 2, 8]);
+  expect(how(4, 240, 105)).toEqual([3, 1, 3]);
+  expect(how(1, 115, 105)).toEqual([1, 1, 1]);
+  for (const [count, width, height] of [[9, 370, 220], [3, 700, 300], [10, 115, 400]] as const) {
+    const { columns, rows, unit } = stands(count, width, height);
+    expect(unit).toBeGreaterThan(8);
+    expect(unit * 2.65).toBeLessThanOrEqual(width / columns);
+    expect(unit * 3.2).toBeLessThanOrEqual(height / rows - 32);
+  }
 });
 
 test("the name of a speaker is split into what it is and what it belongs to", () => {
@@ -58,8 +70,16 @@ test("the name of a speaker is split into what it is and what it belongs to", ()
 });
 
 test("the devices are listed on the tile only if all of them fit", () => {
-  expect(allFit(3, 300, 176)).toBe(true);
-  expect(allFit(3, 300, 170)).toBe(false);
+  expect(allFit(3, 300, 162)).toBe(true);
+  expect(allFit(3, 300, 160)).toBe(false);
   expect(allFit(1, 120, 300)).toBe(false);
   expect(allFit(0, 300, 300)).toBe(false);
+});
+
+test("a key for one microphone is named so that it can be told from the others", () => {
+  expect(shortly("Microphone (Blue Yeti)")).toBe("Blue Yeti");
+  expect(shortly("ไมโครโฟน (2- USB Audio Device)")).toBe("USB Audio Device");
+  expect(shortly("Headset Microphone (WH-1000XM4)")).toBe("WH-1000XM4");
+  expect(shortly("CABLE Output (VB-Audio Virtual Cable)")).toBe("CABLE Output");
+  expect(shortly("Microphone")).toBe("Microphone");
 });

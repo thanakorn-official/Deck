@@ -1,19 +1,10 @@
-/* What only Deck's window has; everything shared comes from @noah/ui. The panel lies on a workbench in Deck's colour,
-   as large as it fits, and everything around it stays quiet. */
+/* What only Deck's window has; everything shared comes from @noah/ui. The board lies on the desk as the device it is
+   seen on, as large as it fits, and everything around it stays quiet. */
 html, body, #root { height: 100%; }
 [data-carrying], [data-carrying] * { cursor: grabbing !important; }
 .ui-main > .ui-problem { margin: var(--s-4) var(--s-4) 0; }
 .here { display: inline-flex; align-items: center; gap: var(--s-2); }
-.here::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: light-dark(#28804f, #5cc08a); }
-
-/* Each kind of widget keeps its colour: on the maps of the pages, on the shelf and in its figures. */
-:is(.map rect, .chip)[data-kind] { --hue: var(--stone-dark); }
-:is(.map rect, .chip):is([data-kind="mic"], [data-kind="input"], [data-kind="battery"]) { --hue: var(--fine); }
-:is(.map rect, .chip):is([data-kind="volume"], [data-kind="output"], [data-kind="system"]) { --hue: var(--sky-blue); }
-:is(.map rect, .chip)[data-kind="media"] { --hue: var(--magenta); }
-:is(.map rect, .chip)[data-kind="usage"] { --hue: var(--violet); }
-:is(.map rect, .chip)[data-kind="timer"] { --hue: var(--gold); }
-:is(.map rect, .chip)[data-kind="clock"] { --hue: var(--ink); }
+.here::after { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--green-edge); }
 
 .bench { flex: 1 1 0; min-height: 0; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); gap: var(--s-3); padding: var(--s-3) var(--s-4); }
 .ui-main:has(> .bench) { scrollbar-gutter: auto; overflow: hidden; }
@@ -22,40 +13,46 @@ html, body, #root { height: 100%; }
 .seen-on select { max-width: 190px; }
 .bench-foot { display: grid; justify-items: center; gap: var(--s-1); text-align: center; }
 .tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--s-1) var(--s-5); }
-.steps { display: flex; align-items: center; gap: var(--s-1); font-size: var(--t-sm); font-weight: 500; color: var(--ink-2); }
-.steps b { min-width: 2ch; font-weight: 600; text-align: center; color: var(--ink); font-variant-numeric: tabular-nums; }
+.steps { display: flex; align-items: center; gap: var(--s-1); font-size: var(--t-sm); font-weight: 600; }
+.steps b { min-width: 2ch; font: 800 var(--t-lg)/1.3 var(--font-display); text-align: center; }
 
-/* A page is known by its map: where things lie, in their colours. */
+/* A page is known by its map: where things lie, in the colours they have there. */
 .pages { flex: 1 1 240px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1); }
 .page-tab { display: flex; align-items: center; border-radius: var(--r-control); color: var(--ink-2); }
-.page-tab > button:first-child { min-height: 44px; padding: var(--s-1) var(--s-3) var(--s-1) var(--s-2); border: 0; border-radius: inherit; background: none; color: inherit; font-weight: 500; display: flex; align-items: center; gap: var(--s-2); cursor: pointer; touch-action: none; }
+.page-tab > button:first-child { min-height: 48px; padding: var(--s-1) var(--s-3) var(--s-1) var(--s-2); border: 0; border-radius: inherit; background: none; color: inherit; font: 700 var(--t-md)/1.4 var(--font-display); display: flex; align-items: center; gap: var(--s-2); cursor: pointer; touch-action: none; }
 .page-tab > .ui-button { margin: 0 6px 0 -6px; }
 .page-tab:not([data-open]):hover, .page-tab[data-over] { background: var(--hover); color: var(--ink); }
-.page-tab[data-open] { background: var(--press); color: var(--ink); }
-.page-tab[data-open] > button:first-child { font-weight: 600; cursor: default; }
+.page-tab[data-open] { background: var(--wash); color: var(--ink); }
+.page-tab[data-open] > button:first-child { cursor: default; }
 .page-tab[data-over] { outline: 2px solid var(--accent); }
 .page-tab[data-moving] { opacity: 0.6; }
 [data-carrying] .page-tab[data-drop]:not([data-over]) { outline: 1px dashed var(--edge); }
-.map { width: 24px; height: 34px; padding: 2px; border-radius: 5px; background: var(--raised); box-shadow: 0 0 0 1px var(--line); }
-.map rect { fill: var(--hue); }
+.map { flex: none; border-radius: 4px; background: var(--raised); }
+.map rect { fill: var(--cap-side); }
+.map rect:is([data-kind="mic"], [data-kind="battery"]) { fill: var(--green-edge); }
+.map rect:is([data-kind="volume"], [data-kind="system"]) { fill: var(--blue-edge); }
+.map rect[data-kind="timer"] { fill: var(--gold-edge); }
+.map rect[data-kind="media"] { fill: #b0446a; }
+.map rect[data-kind="clock"] { fill: var(--ink); }
+:root { --map-key: light-dark(#acb1b7, #5d636b); } .map rect:is([data-kind="button"], [data-kind="usage"], [data-kind="notices"], [data-kind="programs"], [data-kind="output"], [data-kind="input"]) { fill: var(--map-key); }
 
-/* The page as it is on the chosen device, only smaller. */
-.stage { min-height: 0; display: grid; place-items: center; overflow: hidden; border-radius: var(--r-card); background: color-mix(in oklab, var(--of) light-dark(20%, 24%), var(--raised)); }
-.device { position: relative; box-sizing: content-box; padding: 10px; border: 8px solid var(--slab); border-radius: calc(var(--soft) + 18px); background: var(--ground); overflow: hidden; }
+/* The page as it is on the chosen device, only smaller: a slab of dark glass that lies there and has a side. */
+.stage { min-height: 0; display: grid; place-items: center; overflow: hidden; padding-bottom: 7px; }
+.device { --rim: light-dark(#2a2d31, #30343a); position: relative; box-sizing: content-box; padding: 10px; border: 9px solid var(--rim); border-radius: calc(var(--soft) + 19px); background: var(--ground); box-shadow: 0 7px 0 light-dark(#9a9fa6, #08090a); overflow: hidden; }
 .device > ul { position: relative; height: 100%; overflow: hidden auto; scrollbar-width: none; }
-.device li { position: absolute; border-radius: var(--soft); }
+.device > ul > li { position: absolute; border-radius: var(--soft); }
 /* The others move aside while something is over the page. */
-.device[data-moving] li:not(.hole) { transition: left 160ms ease-out, top 160ms ease-out; }
-.look { position: absolute; top: 0; left: 0; display: flex; transform-origin: 0 0; pointer-events: none; }
+.device[data-moving] > ul > li:not(.hole) { transition: left 160ms ease-out, top 160ms ease-out; }
+.look { position: absolute; top: 0; left: 0; display: flex; transform-origin: 0 0; pointer-events: none; text-align: center; }
 .look > .place { flex: 1; }
-.blank { position: absolute; inset: 0; display: grid; place-items: center; padding: var(--s-5); font-weight: 500; text-align: center; text-wrap: balance; color: var(--ink-2); pointer-events: none; }
+.blank:where(p) { position: absolute; inset: 0; display: grid; place-items: center; padding: var(--s-5); background: none; font: 700 var(--t-lg)/1.5 var(--font-display); color: var(--ink); pointer-events: none; }
 /* Empty cells are quiet until something can go there. */
-.hole > button { width: 100%; height: 100%; padding: 0; border: 1px dashed transparent; border-radius: inherit; background: var(--hover); color: var(--ink-2); display: grid; place-items: center; cursor: pointer; transition: background var(--quick); }
+.hole > button { width: 100%; height: 100%; padding: 0; border: 1.5px dashed transparent; border-radius: inherit; background: color-mix(in srgb, var(--wash) 55%, transparent); color: var(--ink-2); display: grid; place-items: center; cursor: pointer; transition: background var(--quick); }
 .hole > button > svg { opacity: 0; }
 .hole > button:is(:hover, :focus-visible, [aria-pressed="true"]) { background: var(--press); border-color: var(--edge); }
 .hole > button:is(:hover, :focus-visible, [aria-pressed="true"]) > svg { opacity: 1; }
-.hole > button[aria-pressed="true"] { border: 2px solid var(--accent); color: var(--accent); background: var(--accent-soft); }
-.device[data-moving] .hole > button { border-color: var(--stone-light); }
+.hole > button[aria-pressed="true"] { border: 2px solid var(--accent); color: var(--accent); }
+.device[data-moving] .hole > button { border-color: var(--line-2); }
 /* Where it will lie once it is let go. */
 .device li[data-held]::after { content: ""; position: absolute; inset: 0; border: 2px dashed var(--accent); border-radius: inherit; }
 .device li[data-held]:not([data-draft]) > .look { opacity: 0.3; }
@@ -63,7 +60,7 @@ html, body, #root { height: 100%; }
 .device li[data-added] { animation: added 1.5s ease-out; }
 @keyframes added { from, 60% { box-shadow: 0 0 0 3px var(--accent); } to { box-shadow: 0 0 0 3px transparent; } }
 .ghost { position: fixed; top: 0; left: 0; z-index: 10; pointer-events: none; }
-.ghost > div { position: absolute; border-radius: var(--soft); box-shadow: var(--float); transition: transform 140ms ease-out, opacity 140ms; }
+.ghost > div { position: absolute; border-radius: var(--soft); transition: transform 140ms ease-out, opacity 140ms; }
 .ghost[data-leaves] > div { transform: scale(0.82); opacity: 0.6; }
 .device li[data-pulled] { z-index: 1; }
 /* Lies over the picture of the widget, to be pressed and dragged. */
@@ -71,7 +68,7 @@ html, body, #root { height: 100%; }
 .tile:hover { border-color: var(--edge); }
 .tile[aria-pressed="true"], .device li[data-pulled] > .tile { border-color: var(--accent); }
 /* The way to be rid of a widget, on the widget itself. */
-.bin { position: absolute; top: 3px; left: 3px; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: var(--cut); color: #fff; display: grid; place-items: center; cursor: pointer; opacity: 0; transition: opacity var(--quick); }
+.bin { position: absolute; top: 3px; left: 3px; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: var(--cut); color: #fff; display: grid; place-items: center; cursor: pointer; opacity: 0; transition: opacity var(--quick); }
 .device li:is(:hover, :focus-within, [data-chosen]) > .bin { opacity: 1; }
 .device li[data-pulled] > .bin, [data-moving] .bin { opacity: 0; }
 /* The edges to pull: wider than they look, and over the widget, since the gaps can be narrow. */
@@ -84,60 +81,70 @@ html, body, #root { height: 100%; }
 .grip[data-edge="s"]::after { bottom: 4px; left: calc(50% + 6px); height: 4px; width: min(28px, 50%); transform: translateX(-50%); }
 .grip[data-edge="se"] { right: -5px; bottom: -5px; width: 19px; height: 19px; cursor: nwse-resize; }
 .grip[data-edge="se"]::after { right: 4px; bottom: 4px; width: 11px; height: 11px; border-radius: 0 0 var(--soft) 0; background: none; border: solid var(--accent); border-width: 0 4px 4px 0; }
-.size { position: absolute; right: 8px; top: 6px; padding: 1px 7px; border-radius: 7px; color: var(--accent-ink); background: var(--accent); font-size: var(--t-xs); font-weight: 600; pointer-events: none; }
+.size { position: absolute; right: 8px; top: 6px; padding: 1px 8px; border-radius: 7px; color: var(--accent-ink); background: var(--accent); font: 700 var(--t-sm)/1.5 var(--font-display); pointer-events: none; }
 /* What is carried off the page can be dropped anywhere on the sheet beside it. */
-.bin-here { position: fixed; z-index: 9; border-radius: var(--r-sheet); background: color-mix(in oklab, var(--surface) 94%, transparent); color: var(--ink-2); font-weight: 500; display: grid; place-content: center; justify-items: center; gap: var(--s-3); padding: var(--s-6); text-align: center; }
+.bin-here { position: fixed; z-index: 9; border-radius: var(--r-sheet); background: color-mix(in oklab, var(--raised) 95%, transparent); font: 700 var(--t-lg)/1.5 var(--font-display); display: grid; place-content: center; justify-items: center; gap: var(--s-3); padding: var(--s-6); text-align: center; text-wrap: balance; }
 .bin-here::before { content: ""; position: absolute; inset: 14px; border: 2px dashed var(--edge); border-radius: var(--r-card); }
 .bin-here[data-over] { background: var(--danger-soft); color: var(--danger); }
 .bin-here[data-over]::before { border-color: var(--danger); }
 
-/* The shelf */
-.widgets { display: grid; grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); gap: var(--s-2); }
-.widget { min-height: 54px; padding: var(--s-2); border: 1px solid var(--line-2); border-radius: 12px; background: var(--raised); font-size: var(--t-sm); font-weight: 500; line-height: 1.35; text-align: left; display: flex; align-items: center; gap: 10px; cursor: grab; touch-action: pan-y; transition: border-color var(--quick), background var(--quick); }
-.widget:hover { border-color: var(--edge); }
-.widget:active { background: var(--hover); }
-.widget > span:last-child { min-width: 0; overflow-wrap: anywhere; }
-.chip { flex: none; width: 34px; height: 34px; border-radius: 10px; background: var(--hue); color: var(--accent-ink); display: grid; place-items: center; }
+/* The shelf: a piece of the board with each widget on it */
+.widgets { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: var(--s-3); --corner: 16px; }
+.widget { position: relative; min-width: 0; display: grid; align-content: start; gap: var(--s-1); font-size: var(--t-sm); font-weight: 600; line-height: 1.4; text-align: center; }
+.widget > span:nth-child(2) { padding: 0 2px; overflow-wrap: anywhere; text-wrap: balance; }
+.mini-place { display: grid; place-items: center; height: 106px; border-radius: 12px; background: var(--ground); transition: background var(--quick); overflow: hidden; }
+.mini { position: relative; display: block; transition: transform var(--calm) var(--out); }
+.widget > button { position: absolute; inset: 0; width: 100%; padding: 0; border: 0; border-radius: 12px; background: none; cursor: grab; touch-action: pan-y; }
+.widget:hover > .mini-place { background: var(--sunken); } .widget:hover .mini { transform: translateY(-3px); }
+.widgets[data-small] { grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); }
+[data-small] .mini-place { height: 72px; } [data-small] .cap { width: 52px; height: 44px; border-radius: 11px; } .widget:active .cap { transform: translateY(4px); box-shadow: inset 0 1px 0 var(--cap-lit), 0 1px 0 var(--cap-side); }
 
 /* What a widget shows and does */
 .picks { display: flex; flex-wrap: wrap; gap: 6px; }
-.picks legend, .icons legend { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; padding: 0; font-size: var(--t-sm); font-weight: 500; }
-.combo { display: grid; gap: var(--s-4); padding: var(--s-3); border-radius: var(--r-card); background: var(--hover); }
-.keys { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); min-height: 48px; padding: var(--s-1) var(--s-2) var(--s-1) var(--s-3); border: 1px solid var(--line-2); border-radius: var(--r-control); background: var(--raised); }
+.picks legend, .icons legend { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; padding: 0; font-weight: 600; }
+.combo { display: grid; gap: var(--s-4); }
+.keys { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); min-height: 52px; padding: var(--s-1) var(--s-2) var(--s-1) var(--s-3); border: 2px solid transparent; border-radius: var(--r-control); background: var(--ground); }
 .keys > p { font-size: var(--t-sm); color: var(--ink-2); }
 .keys > .ui-keys { flex-wrap: wrap; }
-.keys[data-recording] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.keys[data-recording] > p { font-weight: 500; color: var(--accent); }
+.keys[data-recording] { border-color: var(--accent); }
+.keys[data-recording] > p { font-weight: 600; color: var(--ink); }
 .keys[data-wrong]:not([data-recording]) { border-color: var(--danger); }
 .combo > .ui-field-needed { margin-top: calc(var(--s-3) * -1); }
 .picks + .ui-field-needed { margin-top: 6px; }
-.file { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--s-2); }
-.file > .ui-button { width: 40px; min-height: 40px; margin-top: 25px; }
 .minutes { max-width: 160px; }
-.icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: var(--s-1); }
+.note-field { display: grid; gap: 6px; } .note-field > span { font-weight: 600; } .note-field > textarea { width: 100%; padding: var(--s-2) var(--s-3); border: 1px solid var(--edge); border-radius: var(--r-control); color: inherit; background: var(--raised); font: inherit; line-height: 1.5; resize: vertical; }
+.icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); gap: var(--s-1); }
 .icons legend { margin-bottom: var(--s-1); }
-.icons button { height: 36px; padding: 0; border: 0; border-radius: var(--r-control); background: none; display: grid; place-items: center; cursor: pointer; }
+.icons button { height: 40px; padding: 0; border: 0; border-radius: var(--r-control); background: none; display: grid; place-items: center; cursor: pointer; }
 .icons button:hover { background: var(--hover); }
-.icons button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+.icons button[aria-pressed="true"] { background: var(--ink); color: var(--surface); } .icons button[aria-pressed="true"]:has(img) { background: var(--press); box-shadow: inset 0 0 0 2px var(--ink); }
 .more { display: grid; gap: var(--s-3); padding-top: var(--s-4); border-top: 1px solid var(--line); }
 /* Saving stays in reach, however long the form is. */
-.foot { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 0 calc(var(--s-4) * -1); padding: var(--s-3) var(--s-4); background: var(--surface); border-top: 1px solid var(--line); }
+.foot { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 0 calc(var(--s-4) * -1); padding: var(--s-3) var(--s-4); background: var(--raised); border-top: 1px solid var(--line); }
 .ui-page:has(.foot) { padding-bottom: 0; }
+
+/* The programs of this PC */
+.app-pick { display: grid; gap: var(--s-2); }
+.apps { max-height: 264px; overflow-y: auto; padding: var(--s-1); border-radius: 12px; background: var(--ground); display: grid; }
+.apps > button { min-width: 0; min-height: 44px; padding: var(--s-1) var(--s-2); border: 0; border-radius: 9px; background: none; color: inherit; font-weight: 600; text-align: left; display: flex; align-items: center; gap: var(--s-3); cursor: pointer; }
+.apps > button:hover { background: var(--hover); } .apps > button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+.apps > button > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .apps > .ui-hint { padding: var(--s-3); }
+.app-logo { flex: none; width: 28px; height: 28px; display: grid; place-items: center; } .app-logo > img { width: 100%; height: 100%; object-fit: contain; }
+.app-chosen { display: flex; align-items: center; gap: var(--s-3); } .app-chosen > .app-logo { width: 44px; height: 44px; }
+.app-chosen > span:nth-child(2) { flex: 1; min-width: 0; display: grid; } .app-chosen strong { font: 700 var(--t-md)/1.45 var(--font-display); overflow-wrap: anywhere; } .app-chosen small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
 
 /* The devices: two ways, side by side where they fit */
 .ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); align-items: start; gap: var(--s-7) var(--s-7); }
-.ways-none { border: 1px dashed var(--line-2); border-radius: var(--r-card); }
+.ways-none { border-radius: var(--r-card); background: var(--raised); }
 .on-device { flex: 1 0 100%; display: grid; gap: var(--s-3); }
-.how { font-size: var(--t-sm); }
-.how summary { padding-block: var(--s-1); font-weight: 500; border-radius: 6px; }
+.how summary { padding-block: var(--s-1); font-weight: 600; }
 .how ol, .invite ol { list-style: decimal; display: grid; gap: var(--s-1); padding-left: 22px; }
 .how ol { margin-top: var(--s-1); color: var(--ink-2); }
-.invite { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--s-4); padding: var(--s-4); border: 1px solid var(--line); border-radius: var(--r-card); background: var(--raised); }
+.invite { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--s-4); padding: var(--s-4); border-radius: var(--r-card); background: var(--raised); }
 .invite figcaption { display: grid; gap: var(--s-3); }
 .invite figcaption p { font-size: var(--t-sm); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .invite > .ui-button { position: absolute; top: 6px; right: 6px; }
 .invite > .ui-hint { grid-column: 1 / -1; }
-.invite > .ui-qr { box-shadow: 0 0 0 1px var(--line); }
 @container page (max-width: 460px) { .invite { grid-template-columns: minmax(0, 1fr); justify-items: start; } }
 
 /* In a narrow window the panel comes first and the shelf below it; the window scrolls. */
@@ -147,11 +154,12 @@ html, body, #root { height: 100%; }
   .stage { height: clamp(220px, calc((100cqi - 92px) * var(--shape) + 60px), 62vh); }
 }
 @media (forced-colors: active) {
-  .stage, .device, .map, .keys, .invite { border: 1px solid CanvasText; }
+  .device, .map, .keys, .invite, .mini-place { border: 1px solid CanvasText; }
   .device { border-width: 4px; }
   .map rect { fill: CanvasText; }
   .tile { border-color: transparent !important; }
   .tile:is(:hover, [aria-pressed="true"]) { border: 3px solid Highlight !important; background: none !important; }
   .grip::after { forced-color-adjust: none; background: Highlight; }
   .hole > button { border-style: dashed !important; }
+  .apps > button[aria-pressed="true"] { border: 2px solid Highlight; }
 }

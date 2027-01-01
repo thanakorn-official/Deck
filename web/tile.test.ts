@@ -30,6 +30,24 @@ test("cells never get too low to hit, nor very tall", () => {
   expect(alone.h).toBeLessThan(alone.w * 1.4);
 });
 
+test("the rows reach down to the edge of the screen", () => {
+  for (const room of [{ width: 380, height: 760 }, { width: 800, height: 330 }, { width: 1180, height: 760 }, { width: 744, height: 1040 }]) {
+    for (const tiles of [[one], first]) {
+      const { rows, h, gap } = arrange(tiles, room);
+      const left = room.height - (rows * (h + gap) - gap);
+      expect(left).toBeGreaterThanOrEqual(0);
+      expect(left).toBeLessThan(rows);
+    }
+  }
+});
+
+test("the tiles fill a tablet that is held upright", () => {
+  for (const room of [{ width: 820, height: 1110 }, { width: 1024, height: 1290 }]) {
+    const { columns, h, gap } = arrange(first, room);
+    expect((places(first, columns, "tall").rows * (h + gap)) / room.height).toBeGreaterThan(0.9);
+  }
+});
+
 test("a new tile of every kind has a size that it can have", () => {
   for (const kind of KINDS) for (const [w, h] of SIZES[kind]) expect(w <= 3 && canBe(kind, { w, h })).toBe(true);
 });

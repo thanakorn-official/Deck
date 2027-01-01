@@ -1,7 +1,8 @@
 /** The window on the PC: the panel as the phones show it, and beside it what can go on it or the widget that was
     chosen. The devices and the settings each take the place of both. */
-import { Box as Rows, Button, Choice, Dialog, Frame, IconButton, Problem as Wrong, Section, Select, Settings, Switch, Toasts, useEscape, useMedia, useToasts, type SelfUpdate } from "@noah/ui";
-import { RotateCw, Settings2, Smartphone, Trash2 } from "lucide-react";
+import { Box as Rows, Button, Choice, Dialog, Frame, IconButton, Note, Problem as Wrong, Section, Select, Settings, Switch, Toasts, useEscape, useMedia, useToasts, type SelfUpdate } from "@noah/ui";
+import { RotateCw, Settings2, Smartphone, Trash2 } from "@noah/ui/signs";
+import { deck } from "@noah/ui/statues/deck";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { gapFor, isWide, joined, landing, ROWS, settle, sizeAt, SIZES, type Box, type Lying, type Spot } from "../tile";
 import { api, onSelfUpdate, type Options, type Overview, type Problem, type Tile } from "./api";
@@ -9,7 +10,7 @@ import { DevicesPage } from "./DevicesPage";
 import { useDrag, type Board, type Held, type Target } from "./drag";
 import { Editor } from "./Editor";
 import { example, useKnown } from "./example";
-import { problems, words } from "./i18n";
+import { problems, words, type T } from "./i18n";
 import { differs, fresh, lacking, nameOf } from "./kinds";
 import { Pages } from "./Pages";
 import { useScreen } from "./screen";
@@ -39,7 +40,21 @@ function Bin({ over, text }: { over: boolean; text: string }) {
     setPlace({ left: sheet.left, top, width: sheet.width, height: Math.min(sheet.bottom, window.innerHeight) - top });
   }, []);
   if (!place || place.height <= 0) return null;
-  return <div className="bin-here" data-drop="bin" data-over={over ? "" : undefined} style={place}><Trash2 size={30} strokeWidth={1.7} aria-hidden="true" />{text}</div>;
+  return <div className="bin-here" data-drop="bin" data-over={over ? "" : undefined} style={place}><Trash2 size={32} aria-hidden="true" />{text}</div>;
+}
+
+/** Whether the notifications of this PC go to the panel, and whether they come up here too. */
+function Notices({ overview, t, change }: { overview: Overview; t: T; change: (part: Partial<Options>) => void }) {
+  const on = overview.notices === true;
+  return (
+    <Section title={t("notices")}>
+      <Rows plain>
+        <Switch label={t("noticesOn")} hint={t("noticesHint")} on={on} onChange={(notices) => change({ notices })} />
+        {on && <Switch label={t("quiet")} hint={t("quietHint")} on={overview.quiet} onChange={(quiet) => change({ quiet })} />}
+      </Rows>
+      {on && !overview.noticeAccess && <Note tone="warn" title={t("noticesDenied")} text={t("noticesDeniedHint")}><Button onClick={() => void api.openNoticeSettings()}>{t("openWindows")}</Button></Note>}
+    </Section>
+  );
 }
 
 export function App() {
@@ -128,7 +143,7 @@ export function App() {
     if (editing?.tile.id === tile.id) shut();
     if (!(await run(pinned().then(() => api.removeTile(tile.id))))) return;
     seek((page.tiles[index + 1] ?? page.tiles[index - 1])?.id);
-    say({ text: t("removed", { name: tile.kind === "button" ? tile.label : t(`kind.${tile.kind}`) }), action: { name: t("undo"), run: () => void run(api.saveTile(page.id, back)) } });
+    say({ text: t("removed", { name: nameOf(tile, t) }), action: { name: t("undo"), run: () => void run(api.saveTile(page.id, back)) } });
   };
   const move = async (id: string, to: string) => {
     if (!(await run(pinned().then(() => api.moveTile(id, to))))) return;
@@ -194,6 +209,7 @@ export function App() {
   const count = here(overview);
   const wrong = problem && <Wrong close={{ name: t("close"), run: () => setProblem(null) }}>{problems[language][problem]}</Wrong>;
   const change = (part: Partial<Options>) => void run(api.saveOptions({ ...overview, ...part }));
+  const shelf = example({ id: "", tiles: [] }, known, t);
   const beside = {
     label: editing ? nameOf(editing.tile, t) || t("create") : t("things"),
     about: changed ?? (spot ? "spot" : null),
@@ -202,14 +218,14 @@ export function App() {
       {editing ? (
         <Editor key={editing.tile.id} tile={editing.tile} saved={saved} page={page} pages={overview.pages} language={language} t={t} leaving={going && { stay: () => setGoing(null), go: () => { setGoing(null); shut(); going(); } }}
           onChange={(tile) => setEditing({ ...editing, tile })} onPick={(tile) => { setEditing({ ...editing, tile }); void run(api.saveTile(page.id, whole(tile))); }}
-          onSave={(tile, then) => void keep(tile, then)} onRemove={() => void remove(saved ?? editing.tile)} onMove={(to) => void move(editing.tile.id, to)} onClose={() => leave(() => undefined)} />
-      ) : <Shelf spot={spot !== null} t={t} lift={drag.lift} take={take} />}
+          notices={overview.notices === true} onNotices={() => change({ notices: true })} onSave={(tile, then) => void keep(tile, then)} onRemove={() => void remove(saved ?? editing.tile)} onMove={(to) => void move(editing.tile.id, to)} onClose={() => leave(() => undefined)} />
+      ) : <Shelf spot={spot !== null} state={shelf} language={language} notices={overview.notices === null ? { on: () => change({ notices: true }), never: () => change({ notices: false }) } : null} t={t} lift={drag.lift} take={take} />}
     </>,
   };
 
   return (
     <>
-      <Frame of="deck" name="Deck" at={open ?? "panel"} {...(open === null ? { beside } : {})} top={<>
+      <Frame of={deck} name="Deck" at={open ?? "panel"} {...(open === null ? { beside } : {})} top={<>
         {(self.step === "available" || self.step === "ready") && <Button kind="primary" onClick={() => void api.installUpdate()}>{t("update", { version: self.version })}</Button>}
         <Button kind={count > 0 || open === "devices" ? "quiet" : "soft"} icon={Smartphone} aria-pressed={open === "devices"} aria-label={small ? t(count > 0 ? "card.some" : "connect", { count }) : undefined} onClick={() => setOpen(open === "devices" ? null : "devices")}>
           {count > 0 ? <span className="here">{small ? count : t("card.some", { count })}</span> : !small && t("connect")}
@@ -219,18 +235,19 @@ export function App() {
         {open === "devices" ? <DevicesPage overview={overview} first={overview.screens.length === 0} wrong={wrong} t={t} run={run} say={say} close={() => setOpen(null)} />
           : open === "settings" ? <>
             {wrong}
-            <Settings of="deck" name="Deck" version={overview.version} language={language} onLanguage={(language) => change({ language })}
+            <Settings of={deck} name="Deck" version={overview.version} language={language} onLanguage={(language) => change({ language })}
               start={{ on: overview.startWithWindows, onChange: (on) => void run(api.setStartWithWindows(on)) }}
               work={<Switch label={t("keepRunning")} hint={t("keepHint")} on={overview.keepRunning} onChange={(keepRunning) => change({ keepRunning })} />}
               update={self} auto={overview.autoUpdate} onAuto={(autoUpdate) => change({ autoUpdate })} onCheck={() => void api.checkUpdate()} onInstall={() => void api.installUpdate()}
               licence={licence} parts={parts} onClose={() => setOpen(null)}>
+              <Notices overview={overview} t={t} change={change} />
               <Section title={t("panel")}><Rows plain><Choice row label={t("swipe")} value={overview.swipe} options={SWIPES.map((way) => [way, t(`swipe.${way}`)] as const)} onPick={(way) => void run(api.setSwipe(way))} /></Rows></Section>
             </Settings>
           </> : (
             <div className="bench">
               <h1 className="ui-hidden">{t("panel")}</h1>
               <header className="bench-top">
-                <Pages pages={overview.pages} page={page} drag={drag} t={t} onShow={(id) => leave(() => setShown(id))} onAdd={addPage} onMove={(id, to) => run(api.movePage(id, to))}
+                <Pages pages={overview.pages} page={page} screen={view.screen} drag={drag} t={t} onShow={(id) => leave(() => setShown(id))} onAdd={addPage} onMove={(id, to) => run(api.movePage(id, to))}
                   onRemove={() => leave(() => { if (page.tiles.length > 0) setRemoving(true); else void removePage(); })} />
                 <div className="seen-on">
                   <Select bare label={t("screen")} title={t("screen")} value={view.screen.id} options={view.screens.map(({ id, name }) => [id, name] as const)} onPick={view.pick} />

@@ -1,5 +1,5 @@
 /** What a page is made of and where it goes, for the phone and the window alike: both must show the same grid. */
-export const KINDS = ["button", "mic", "volume", "output", "input", "clock", "media", "system", "battery", "usage", "timer"] as const;
+export const KINDS = ["button", "mic", "volume", "output", "input", "brightness", "clock", "month", "media", "system", "battery", "usage", "timer", "stopwatch", "note", "notices", "programs", "windows"] as const;
 export type Kind = (typeof KINDS)[number];
 export type Swipe = "left" | "right" | "up" | "down";
 export interface Size { w: number; h: number }
@@ -22,12 +22,19 @@ export const SIZES: Record<Kind, readonly (readonly [number, number])[]> = {
   volume: [[1, 2], [2, 1]],
   output: [[2, 1], [1, 1]],
   input: [[2, 1], [1, 1]],
+  brightness: [[1, 2], [2, 1]],
   clock: [[3, 1], [2, 1]],
+  month: [[3, 3], [2, 2]],
   media: [[3, 1], [2, 2]],
   system: [[2, 1], [1, 1]],
   battery: [[2, 1], [1, 1]],
   usage: [[2, 2], [1, 1]],
   timer: [[1, 1]],
+  stopwatch: [[1, 1]],
+  note: [[2, 1], [1, 1]],
+  notices: [[3, 2], [2, 2], [1, 1]],
+  programs: [[3, 2], [2, 1], [1, 1]],
+  windows: [[3, 2], [2, 2], [1, 1]],
 };
 export const HIGHEST = 8;
 export const COLUMNS = { fewest: 2, most: 12 } as const;
@@ -94,7 +101,7 @@ const gapOf = ({ width, height }: Room) => (width >= 700 && height >= 420 ? 14 :
 
 /** The grid of a page on a screen: the columns that were chosen for it, or those that fill it best. A phone held
     upright has three unless something else was chosen. Rows that still fit below the last tile belong to it too, so
-    that there is somewhere to put things. */
+    that there is somewhere to put things, and all of them together reach down to the edge of the screen. */
 export function arrange(tiles: readonly Placed[], room: Room, chosen: Shape = {}): Grid {
   const gap = gapOf(room);
   const lying = isWide(room) ? "wide" : "tall";
@@ -104,9 +111,13 @@ export function arrange(tiles: readonly Placed[], room: Room, chosen: Shape = {}
     const cells = at.reduce((sum, tile) => sum + tile.w * tile.h, 0);
     const w = (room.width - gap * (columns - 1)) / columns;
     const space = (room.height - gap * (least - 1)) / least;
-    const h = Math.floor(Math.max(LOWEST, Math.min(space, w * TALLEST)));
-    const rows = chosen.rows ? least : Math.max(least, Math.min(ROWS.most, Math.floor((room.height + gap) / (h + gap))));
-    const odd = Math.abs(Math.log(w / h)) + 3 * (1 - cells / (columns * least)) + (w < NARROW ? 0.4 : 0) + (space < LOWEST ? 5 : 0);
+    const high = Math.max(LOWEST, Math.min(space, w * TALLEST));
+    // One more row than fits makes all of them a little lower, unless it would only just have been too many.
+    const rows = chosen.rows ? least : Math.max(least, Math.min(ROWS.most, Math.ceil((room.height + gap) / (high + gap) - 0.15)));
+    const h = Math.floor(rows > least ? Math.max(LOWEST, (room.height - gap * (rows - 1)) / rows) : high);
+    // Cells that are nearly square, no holes between the tiles, and no screen left over below them.
+    const over = Math.max(0, 1 - span(least, h, gap) / room.height);
+    const odd = Math.abs(Math.log(w / h)) + 3 * (1 - cells / (columns * least)) + 0.6 * over + (w < NARROW ? 0.4 : 0) + (space < LOWEST ? 5 : 0);
     return { columns, rows, w, h, gap, odd };
   };
   const choices = chosen.columns ? [chosen.columns] : room.width < 600 && !isWide(room) ? [3] : [3, 4, 5, 6, 7, 8];

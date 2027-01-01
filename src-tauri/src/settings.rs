@@ -11,6 +11,7 @@ const HIGHEST: u8 = 8;
 pub const MOST_ROWS: u8 = 16;
 /// What one tile can be told to show, far more than anyone has.
 const MOST_PICKED: usize = 40;
+const MOST_LETTERS: usize = 600;
 /// Screens that are remembered, the latest first.
 pub const MOST_SCREENS: usize = 6;
 
@@ -40,10 +41,29 @@ pub enum Action {
         url: String,
     },
     Lock,
+    Power {
+        what: Power,
+    },
     /// A program that NOAH installed, by its id in NOAH.
     Program {
         id: String,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Power {
+    ScreenOff,
+    Sleep,
+    Restart,
+    ShutDown,
+}
+
+/// A speaker or microphone that a tile belongs to. The name is for while it is unplugged.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Gadget {
+    pub id: String,
+    pub name: String,
 }
 
 /// A figure of this PC.
@@ -82,14 +102,27 @@ pub enum Show {
         icon: String,
         action: Action,
     },
-    /// The switch of the microphone.
-    Mic,
+    /// The switch of a microphone: of the one that was chosen for it, or else of the one in use.
+    Mic {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        of: Option<Gadget>,
+    },
     Volume,
-    /// Which speaker this PC uses, and the others to choose from.
-    Output,
+    /// Which speaker this PC uses, and the others to choose from, or a key that turns to one of them.
+    Output {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        of: Option<Gadget>,
+    },
     /// The same for its microphones.
-    Input,
+    Input {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        of: Option<Gadget>,
+    },
+    /// How bright the screen of this PC is.
+    Brightness,
     Clock,
+    /// The month.
+    Month,
     /// What plays on this PC.
     Media,
     /// How busy this PC is.
@@ -107,11 +140,34 @@ pub enum Show {
         #[serde(default)]
         of: Vec<String>,
     },
-    /// Counts down on the phone itself.
+    /// Counts down on the phone itself, or rings there every day at a time, `HH:MM`.
     Timer {
         minutes: u16,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<String>,
+    },
+    Stopwatch,
+    /// Something to be remembered.
+    Note {
+        #[serde(default)]
+        text: String,
+    },
+    /// The windows that are open on this PC.
+    Windows,
+    /// The notifications of this PC.
+    Notices,
+    /// NOAH's programs, to see which are open and to open them, by their ids in NOAH; none at all stands for
+    /// every one that is installed.
+    Programs {
+        #[serde(default)]
+        of: Vec<String>,
     },
 }
+
+/// The icon of a button that shows what its program itself looks like.
+pub const OWN: &str = "own";
+/// What a button wore before another icon was chosen for it.
+const UNCHOSEN: &str = "star";
 
 /// The cell of a corner, and how many cells wide and high: `x`, `y`, `w`, `h`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -147,15 +203,42 @@ impl Tile {
     pub fn is_sound(&self) -> bool {
         let show = match &self.show {
             Show::Button { label, action, .. } => !label.trim().is_empty() && action.is_sound(),
-            Show::Timer { minutes } => (1..=600).contains(minutes),
+            Show::Timer { minutes, at } => {
+                (1..=600).contains(minutes) && at.as_deref().is_none_or(is_time)
+            }
+            Show::Note { text } => text.chars().count() <= MOST_LETTERS,
+            Show::Mic { of } | Show::Output { of } | Show::Input { of } => of
+                .as_ref()
+                .is_none_or(|of| are_names(&[of.id.clone(), of.name.clone()])),
             Show::System { parts } => (1..=5).contains(&parts.len()),
             Show::Battery { of } => !of.is_empty() && are_names(of),
-            Show::Usage { of } => are_names(of),
+            Show::Usage { of } | Show::Programs { of } => are_names(of),
             _ => true,
         };
         let mut spots = self.wide.iter().chain(&self.tall);
         show && !self.id.is_empty() && is_size(self.w, self.h) && spots.all(|spot| spot.is_sound())
     }
+}
+
+impl Show {
+    /// A button that opens a program shows that program, where no icon was ever chosen for it: before, it could not.
+    fn wear_its_own(&mut self) {
+        if let Show::Button { icon, action, .. } = self
+            && icon == UNCHOSEN
+            && matches!(action, Action::Launch { .. } | Action::Program { .. })
+        {
+            *icon = OWN.into();
+        }
+    }
+}
+
+/// `HH:MM`, as a clock has it.
+fn is_time(text: &str) -> bool {
+    let number = |part: &str, below: u8| {
+        part.len() == 2 && part.parse::<u8>().is_ok_and(|number| number < below)
+    };
+    text.split_once(':')
+        .is_some_and(|(hours, minutes)| number(hours, 24) && number(minutes, 60))
 }
 
 fn are_names(of: &[String]) -> bool {
@@ -168,7 +251,7 @@ impl Action {
             Action::Keys { keys } => crate::keys::are_known(keys),
             Action::Launch { path, .. } => !path.trim().is_empty(),
             Action::Url { url } => is_page(url),
-            Action::Lock => true,
+            Action::Lock | Action::Power { .. } => true,
             Action::Program { id } => {
                 !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
             }
@@ -272,6 +355,10 @@ pub struct Settings {
     pub keep_running: bool,
     pub auto_update: bool,
     pub language: Language,
+    /// The notifications of this PC are shown on the panel. None while nobody has decided.
+    pub notices: Option<bool>,
+    /// And then they do not come up on this PC as well.
+    pub quiet: bool,
 }
 
 /// The settings as a file may hold them. Version 1 had one page, of buttons only, below a microphone and
@@ -291,6 +378,8 @@ struct Stored {
     keep_running: bool,
     auto_update: bool,
     language: Language,
+    notices: Option<bool>,
+    quiet: bool,
 }
 
 #[derive(Deserialize)]
@@ -316,6 +405,8 @@ impl Default for Stored {
             keep_running: true,
             auto_update: true,
             language: Language::default(),
+            notices: None,
+            quiet: true,
         }
     }
 }
@@ -327,10 +418,14 @@ impl From<Stored> for Settings {
                 .map(|b| button(&b.id, &b.label, &b.icon, b.action))
                 .collect()
         });
+        let mut pages = (stored.pages.filter(|pages| !pages.is_empty()))
+            .unwrap_or_else(|| first_pages(buttons.unwrap_or_else(first_buttons)));
+        for tile in pages.iter_mut().flat_map(|page| &mut page.tiles) {
+            tile.show.wear_its_own();
+        }
         Self {
             port: stored.port,
-            pages: (stored.pages.filter(|pages| !pages.is_empty()))
-                .unwrap_or_else(|| first_pages(buttons.unwrap_or_else(first_buttons))),
+            pages,
             swipe: stored.swipe,
             screens: stored.screens,
             usb_off: stored.usb_off,
@@ -340,6 +435,8 @@ impl From<Stored> for Settings {
             keep_running: stored.keep_running,
             auto_update: stored.auto_update,
             language: stored.language,
+            notices: stored.notices,
+            quiet: stored.quiet,
         }
     }
 }
@@ -365,7 +462,7 @@ fn button(id: &str, label: &str, icon: &str, action: Action) -> Tile {
     }
 }
 
-/// The buttons, with the microphone and the volume above them, and a second page to look at.
+/// The buttons, with the microphone and the volume above them, then a page to look at, and one for what comes in.
 fn first_pages(buttons: Vec<Tile>) -> Vec<Page> {
     let tile = |id: &str, w, h, show| Tile {
         id: id.into(),
@@ -376,7 +473,7 @@ fn first_pages(buttons: Vec<Tile>) -> Vec<Page> {
         show,
     };
     let mut tiles = vec![
-        tile("mic", 2, 2, Show::Mic),
+        tile("mic", 2, 2, Show::Mic { of: None }),
         tile("volume", 1, 2, Show::Volume),
     ];
     tiles.extend(buttons);
@@ -397,7 +494,22 @@ fn first_pages(buttons: Vec<Tile>) -> Vec<Page> {
                     },
                 ),
                 tile("usage", 2, 2, Show::Usage { of: Vec::new() }),
-                tile("timer", 1, 2, Show::Timer { minutes: 25 }),
+                tile(
+                    "timer",
+                    1,
+                    2,
+                    Show::Timer {
+                        minutes: 25,
+                        at: None,
+                    },
+                ),
+            ],
+        ),
+        Page::new(
+            "news".into(),
+            vec![
+                tile("notices", 3, 3, Show::Notices),
+                tile("programs", 3, 2, Show::Programs { of: Vec::new() }),
             ],
         ),
     ]
@@ -463,7 +575,8 @@ mod tests {
     fn the_buttons_of_version_1_become_the_first_page() {
         let old = r#"{"wifi":true,"buttons":[{"id":"a","label":"A","icon":"star","action":{"type":"lock"}}]}"#;
         let old: Settings = serde_json::from_str(old).unwrap();
-        assert_eq!((old.wifi, old.port, old.pages.len()), (true, PORT, 2));
+        assert_eq!((old.wifi, old.port, old.pages.len()), (true, PORT, 3));
+        assert_eq!((old.notices, old.quiet), (None, true));
         let first: Vec<_> = old.pages[0].tiles.iter().map(|tile| &*tile.id).collect();
         assert_eq!(first, ["mic", "volume", "a"]);
         assert_eq!(
@@ -475,14 +588,38 @@ mod tests {
     #[test]
     fn tiles_from_before_they_had_a_choice_show_what_they_showed() {
         let old = r#"{"pages":[{"id":"p","wide":4,"tiles":[
-            {"id":"a","w":2,"h":1,"kind":"system"},{"id":"b","w":1,"h":1,"kind":"battery"},{"id":"c","w":2,"h":2,"kind":"usage"}]}]}"#;
+            {"id":"a","w":2,"h":1,"kind":"system"},{"id":"b","w":1,"h":1,"kind":"battery"},{"id":"c","w":2,"h":2,"kind":"usage"},
+            {"id":"d","w":2,"h":2,"kind":"mic"},{"id":"e","w":2,"h":1,"kind":"input"},{"id":"f","w":1,"h":1,"kind":"timer","minutes":5}]}]}"#;
         let old: Settings = serde_json::from_str(old).unwrap();
         let shows: Vec<_> = old.pages[0].tiles.iter().map(|tile| &tile.show).collect();
         assert_eq!(*shows[0], Show::System { parts: busy() });
         assert_eq!(*shows[1], Show::Battery { of: this_pc() });
         assert_eq!(*shows[2], Show::Usage { of: Vec::new() });
+        assert_eq!(*shows[3], Show::Mic { of: None });
+        assert_eq!(*shows[4], Show::Input { of: None });
+        let timer = Show::Timer {
+            minutes: 5,
+            at: None,
+        };
+        assert_eq!(*shows[5], timer);
         assert!(old.pages[0].tiles.iter().all(Tile::is_sound));
         assert_eq!((old.pages[0].wide, old.pages[0].wide_rows), (Some(4), None));
+    }
+
+    #[test]
+    fn a_button_without_a_chosen_icon_shows_its_program() {
+        let old = r#"{"pages":[{"id":"p","tiles":[
+            {"id":"a","w":1,"h":1,"kind":"button","label":"A","icon":"star","action":{"type":"launch","path":"a.exe"}},
+            {"id":"b","w":1,"h":1,"kind":"button","label":"B","icon":"globe","action":{"type":"launch","path":"b.exe"}},
+            {"id":"c","w":1,"h":1,"kind":"button","label":"C","icon":"star","action":{"type":"lock"}}]}]}"#;
+        let old: Settings = serde_json::from_str(old).unwrap();
+        let icons: Vec<_> = (old.pages[0].tiles.iter())
+            .map(|tile| match &tile.show {
+                Show::Button { icon, .. } => &**icon,
+                _ => "",
+            })
+            .collect();
+        assert_eq!(icons, [OWN, "globe", UNCHOSEN]);
     }
 
     #[test]
@@ -500,7 +637,26 @@ mod tests {
                 ..good.clone()
             },
             Tile {
-                show: Show::Timer { minutes: 0 },
+                show: Show::Timer {
+                    minutes: 0,
+                    at: None,
+                },
+                ..good.clone()
+            },
+            Tile {
+                show: Show::Timer {
+                    minutes: 5,
+                    at: Some("7:60".into()),
+                },
+                ..good.clone()
+            },
+            Tile {
+                show: Show::Mic {
+                    of: Some(Gadget {
+                        id: String::new(),
+                        name: "A".into(),
+                    }),
+                },
                 ..good.clone()
             },
             Tile {

@@ -3,6 +3,7 @@
 use serde::Serialize;
 use std::sync::Mutex;
 use windows::Media::Control::{
+    GlobalSystemMediaTransportControlsSession as Session,
     GlobalSystemMediaTransportControlsSessionManager as Sessions,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
 };
@@ -17,8 +18,49 @@ pub struct Media {
     pub title: String,
     pub artist: String,
     pub playing: bool,
-    /// Changes with the cover, which the phone asks for by this name.
+    /// The address of the cover, which changes with it.
     pub art: Option<String>,
+    #[serde(flatten)]
+    pub course: Option<Course>,
+}
+
+/// How far a song is, in milliseconds: at `position` of its `length` at the time `since`, counted from 1970.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Course {
+    pub length: i64,
+    pub position: i64,
+    pub since: i64,
+}
+
+/// Programs say again and again where they are, and never to the millisecond. The phone goes on by itself from what it
+/// heard first, and need not hear of less than this.
+const SLACK: i64 = 1500;
+
+impl Course {
+    fn new(length: i64, position: i64, since: i64, playing: bool) -> Option<Self> {
+        let position = position.clamp(0, length.max(0));
+        (length > 0).then_some(if playing {
+            // When it would have begun: this stays the same for as long as it plays.
+            Self {
+                length,
+                position: 0,
+                since: since - position,
+            }
+        } else {
+            Self {
+                length,
+                position,
+                since: 0,
+            }
+        })
+    }
+
+    fn is_near(&self, other: &Self) -> bool {
+        self.length == other.length
+            && (self.since == 0) == (other.since == 0)
+            && (self.position - other.position).abs() < SLACK
+            && (self.since - other.since).abs() < SLACK
+    }
 }
 
 pub struct Cover {
@@ -32,6 +74,8 @@ pub struct Cover {
 pub struct Player {
     sessions: Mutex<Option<Sessions>>,
     cover: Mutex<Option<Cover>>,
+    /// Of which song the phones heard how far it is.
+    told: Mutex<Option<(String, Course)>>,
 }
 
 impl Player {
@@ -65,12 +109,27 @@ impl Player {
             });
         }
         let has = crate::lock(&self.cover).is_some();
+        let playing = session.GetPlaybackInfo()?.PlaybackStatus()? == Status::Playing;
+        // Not every program says it.
+        let course = course(&session, playing).ok().flatten();
         Ok(Media {
             title,
             artist,
-            playing: session.GetPlaybackInfo()?.PlaybackStatus()? == Status::Playing,
-            art: has.then_some(name),
+            playing,
+            course: self.steady(&name, course),
+            art: has.then(|| format!("/api/art/{name}")),
         })
+    }
+
+    /// What was told before, unless it is not so any more.
+    fn steady(&self, song: &str, course: Option<Course>) -> Option<Course> {
+        let mut told = crate::lock(&self.told);
+        let same = (told.as_ref())
+            .filter(|(of, before)| of == song && course.is_some_and(|now| now.is_near(before)));
+        if same.is_none() {
+            *told = course.map(|course| (song.into(), course));
+        }
+        told.as_ref().map(|(_, course)| *course)
     }
 
     pub fn cover(&self, name: &str) -> Option<(Vec<u8>, String)> {
@@ -78,6 +137,18 @@ impl Player {
         let cover = cover.as_ref().filter(|cover| cover.name == name)?;
         Some((cover.bytes.clone(), cover.kind.clone()))
     }
+}
+
+fn course(session: &Session, playing: bool) -> Result<Option<Course>> {
+    /// Windows counts in ten millionths of a second, and from the year 1601.
+    const MILLI: i64 = 10_000;
+    const BEFORE_1970: i64 = 11_644_473_600_000;
+    let line = session.GetTimelineProperties()?;
+    let start = line.StartTime()?.Duration;
+    let [length, position] =
+        [line.EndTime()?, line.Position()?].map(|at| (at.Duration - start) / MILLI);
+    let since = line.LastUpdatedTime()?.UniversalTime / MILLI - BEFORE_1970;
+    Ok(Course::new(length, position, since, playing))
 }
 
 fn name(title: &str, artist: &str) -> String {
@@ -114,7 +185,38 @@ mod tests {
     fn asking_what_plays_never_fails_loudly() {
         let player = Player::default();
         let now = player.read();
-        assert!(now.is_none_or(|media| media.art.is_none_or(|art| player.cover(&art).is_some())));
+        let cover = |art: String| player.cover(art.trim_start_matches("/api/art/"));
+        assert!(now.is_none_or(|media| media.art.is_none_or(|art| cover(art).is_some())));
         assert!(player.cover("nothing").is_none());
+    }
+
+    #[test]
+    fn a_song_that_goes_on_is_told_once() {
+        let player = Player::default();
+        let at = |position, since| Course::new(200_000, position, since, true);
+        let first = player.steady("a", at(10_000, 1_000_000));
+        assert_eq!(
+            first,
+            Some(Course {
+                length: 200_000,
+                position: 0,
+                since: 990_000
+            })
+        );
+        // Three seconds later, a little early.
+        assert_eq!(player.steady("a", at(13_400, 1_003_000)), first);
+        // Moved on by hand, then paused, then another song, then none.
+        assert_eq!(
+            player.steady("a", at(60_000, 1_004_000)).unwrap().since,
+            944_000
+        );
+        let paused = Course::new(200_000, 61_000, 1_005_000, false);
+        assert_eq!(player.steady("a", paused).unwrap().position, 61_000);
+        assert_eq!(
+            player.steady("b", at(10_000, 1_000_000)).unwrap().since,
+            990_000
+        );
+        assert_eq!(player.steady("b", None), None);
+        assert_eq!(Course::new(0, 5, 5, true), None);
     }
 }

@@ -1,8 +1,8 @@
 /** The pages, each as a small map of what lies on it. Drag one to put it elsewhere, or a widget onto one to move it there. */
 import { IconButton } from "@noah/ui";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "@noah/ui/signs";
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { places } from "../tile";
+import { arrange, isWide, places, span, type Room } from "../tile";
 import type { Page } from "./api";
 import type { Drag } from "./drag";
 import type { T } from "./i18n";
@@ -16,21 +16,33 @@ const moved = <V,>(all: readonly V[], from: number, to: number): V[] => {
   return next;
 };
 
-function Map({ page }: { page: Page }) {
-  const columns = page.tall ?? 3;
-  const { at, rows } = places(page.tiles, columns, "tall");
+/** The room a map has, and its own edge, in pixels. */
+const MAP = { width: 46, height: 38 };
+const EDGE = 3;
+
+/** As it lies on the chosen screen. */
+function Map({ page, screen }: { page: Page; screen: Room }) {
+  const wide = isWide(screen);
+  const grid = arrange(page.tiles, screen, wide ? { columns: page.wide, rows: page.wideRows } : { columns: page.tall, rows: page.tallRows });
+  const { at } = places(page.tiles, grid.columns, wide ? "wide" : "tall");
+  const high = Math.max(screen.height, span(grid.rows, grid.h, grid.gap));
+  const scale = Math.min((MAP.width - 2 * EDGE) / screen.width, (MAP.height - 2 * EDGE) / high);
+  // A gap of its real size would not be seen.
+  const gap = Math.max(1, grid.gap * scale);
+  const x = (screen.width * scale + gap) / grid.columns;
+  const y = (high * scale + gap) / grid.rows;
   return (
-    <svg className="map" viewBox={`0 0 ${columns * 10} ${Math.max(5, rows) * 10}`} aria-hidden="true">
+    <svg className="map" width={screen.width * scale + 2 * EDGE} height={high * scale + 2 * EDGE} aria-hidden="true">
       {page.tiles.map(({ id, kind }, index) => {
-        const { x, y, w, h } = at[index]!;
-        return <rect key={id} data-kind={kind} x={x * 10 + 1} y={y * 10 + 1} width={w * 10 - 2} height={h * 10 - 2} rx={2} />;
+        const box = at[index]!;
+        return <rect key={id} data-kind={kind} x={EDGE + box.x * x} y={EDGE + box.y * y} width={box.w * x - gap} height={box.h * y - gap} rx={1} />;
       })}
     </svg>
   );
 }
 
-export function Pages({ pages, page, drag, t, onShow, onAdd, onMove, onRemove }: {
-  pages: readonly Page[]; page: Page; drag: Drag; t: T;
+export function Pages({ pages, page, screen, drag, t, onShow, onAdd, onMove, onRemove }: {
+  pages: readonly Page[]; page: Page; screen: Room; drag: Drag; t: T;
   onShow: (page: string) => void; onAdd: () => void; onMove: (page: string, to: number) => Promise<unknown>; onRemove: () => void;
 }) {
   /** The order while a page is dragged. */
@@ -80,7 +92,7 @@ export function Pages({ pages, page, drag, t, onShow, onAdd, onMove, onRemove }:
         return (
           <span key={one.id} className="page-tab" data-open={open ? "" : undefined} data-drop={open ? undefined : "page"} data-page={one.id} data-over={over === one.id ? "" : undefined} data-moving={order?.id === one.id ? "" : undefined}>
             <button type="button" aria-current={open ? "page" : undefined} aria-label={t("page", { number })} title={pages.length > 1 ? t("pageKeys") : undefined} onClick={() => { if (!eat.current && !open) onShow(one.id); }} {...hold(one.id)}>
-              <Map page={one} /><span>{pages.length > FEW ? number : t("page", { number })}</span>
+              <Map page={one} screen={screen} /><span>{pages.length > FEW ? number : t("page", { number })}</span>
             </button>
             {open && pages.length > 1 && <IconButton small kind="quiet" tone="danger" name={t("removePage")} icon={Trash2} onClick={onRemove} />}
           </span>

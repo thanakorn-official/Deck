@@ -32,3 +32,29 @@ export function clockText(ms: number): string {
   const rest = `${two(Math.floor(seconds / 60) % 60)}:${two(seconds % 60)}`;
   return hours ? `${hours}:${rest}` : rest;
 }
+
+/** An alarm that rings every day. `rung` is the last day it did. */
+export interface Alarm { on: boolean; rung: string | null }
+export function recallAlarm(text: string | null): Alarm {
+  try {
+    const kept = JSON.parse(text ?? "null") as Partial<Alarm> | null;
+    return { on: kept?.on !== false, rung: typeof kept?.rung === "string" ? kept.rung : null };
+  } catch { return { on: true, rung: null }; }
+}
+export const dayKey = (now: Date) => `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
+/** In its minute, once a day. A device that was asleep then does not ring hours later. */
+export function isDue(at: string, now: Date, rung: string | null): boolean {
+  const [hours, minutes] = at.split(":").map(Number);
+  return now.getHours() === hours && now.getMinutes() === minutes && rung !== dayKey(now);
+}
+
+/** Runs since a time, or stands. `spent` is what was counted before. */
+export interface Watch { since: number | null; spent: number }
+export const spent = (watch: Watch, now: number) => watch.spent + (watch.since === null ? 0 : Math.max(0, now - watch.since));
+export const tappedWatch = (watch: Watch, now: number): Watch => (watch.since === null ? { ...watch, since: now } : { since: null, spent: spent(watch, now) });
+export function recallWatch(text: string | null): Watch {
+  try {
+    const kept = JSON.parse(text ?? "null") as Partial<Watch> | null;
+    return { since: typeof kept?.since === "number" ? kept.since : null, spent: typeof kept?.spent === "number" ? kept.spent : 0 };
+  } catch { return { since: null, spent: 0 }; }
+}

@@ -2,6 +2,7 @@
 //! microphones are in use.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::E_INVALIDARG;
@@ -24,6 +25,8 @@ pub struct Sound {
     pub sound_muted: bool,
     /// None without a microphone.
     pub mic_muted: Option<bool>,
+    /// The same of those that were asked for by their ids, where they can be used now.
+    pub mics: BTreeMap<String, bool>,
 }
 
 /// Where sound comes out, or goes in.
@@ -112,6 +115,15 @@ fn endpoint(flow: EDataFlow, chosen: Option<String>) -> Result<IAudioEndpointVol
 
 fn speakers() -> Result<IAudioEndpointVolume> {
     endpoint(eRender, None)
+}
+
+/// This very one, if it can be used now.
+fn this(way: Way, id: &str) -> Result<IAudioEndpointVolume> {
+    let all = all_devices()?;
+    if !list(&all, way)?.iter().any(|device| device.id == id) {
+        return Err(E_INVALIDARG.into());
+    }
+    endpoint(way.flow(), Some(id.into()))
 }
 
 /// `past` is a choice in NOAH Microphone that no longer counts: see `Settings::past_mic`.
@@ -217,7 +229,8 @@ pub fn choose(way: Way, id: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn read(past_mic: Option<&str>) -> Sound {
+/// `mics` are the ids of microphones that are wanted besides the one in use.
+pub fn read(past_mic: Option<&str>, mics: &[String]) -> Sound {
     let mut sound = Sound::default();
     // SAFETY: calls on live interfaces of this thread.
     unsafe {
@@ -232,6 +245,11 @@ pub fn read(past_mic: Option<&str>) -> Sound {
             .and_then(|mic| mic.GetMute())
             .ok()
             .map(|muted| muted.as_bool());
+        for id in mics {
+            if let Ok(muted) = this(Way::Input, id).and_then(|mic| mic.GetMute()) {
+                sound.mics.insert(id.clone(), muted.as_bool());
+            }
+        }
     }
     sound
 }
@@ -244,6 +262,11 @@ fn toggle(endpoint: Result<IAudioEndpointVolume>) -> Result<()> {
 
 pub fn toggle_mic(past: Option<&str>) -> Result<()> {
     toggle(microphone(past))
+}
+
+/// The switch of one microphone, whether it is in use or not.
+pub fn toggle_this_mic(id: &str) -> Result<()> {
+    toggle(this(Way::Input, id))
 }
 
 pub fn toggle_speakers() -> Result<()> {
@@ -268,9 +291,9 @@ mod tests {
     /// Reads the real devices; a build server may have none.
     #[test]
     fn the_sound_can_be_read_from_any_thread() {
-        let here = read(None);
+        let here = read(None, &[]);
         assert!(here.volume.is_none_or(|volume| volume <= 100));
-        let there = std::thread::spawn(|| read(None)).join().unwrap();
+        let there = std::thread::spawn(|| read(None, &[])).join().unwrap();
         assert_eq!(here.volume.is_some(), there.volume.is_some());
     }
 
@@ -293,6 +316,9 @@ mod tests {
         }
         // A microphone is no speaker.
         if let Some(mic) = before.input.first() {
+            let known = read(None, &[mic.id.clone(), "no such device".into()]).mics;
+            assert!(known.len() == 1 && known.contains_key(&mic.id));
+            assert!(toggle_this_mic("no such device").is_err());
             assert!(choose(Way::Output, &mic.id).is_err());
         }
         assert_eq!(devices(), before);

@@ -2,9 +2,11 @@
 //! read, and only what is on some page is read at all.
 
 use crate::deck::Deck;
+use noah_kit::apps;
 use crate::media::Player;
 use crate::pc::Meter;
-use crate::settings::{Part, Show};
+use crate::programs::NOAH;
+use crate::settings::{Part, Settings, Show};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
@@ -24,10 +26,14 @@ pub struct Now {
     pub media: Value,
     pub usage: Value,
     pub batteries: Value,
+    pub notices: Value,
+    pub programs: Value,
+    pub brightness: Value,
+    pub windows: Value,
 }
 
 impl Now {
-    pub fn parts(&self) -> [(&'static str, Value); 7] {
+    pub fn parts(&self) -> [(&'static str, Value); 11] {
         [
             ("revision", json!(self.revision)),
             ("sound", self.sound.clone()),
@@ -36,6 +42,10 @@ impl Now {
             ("media", self.media.clone()),
             ("usage", self.usage.clone()),
             ("batteries", self.batteries.clone()),
+            ("notices", self.notices.clone()),
+            ("programs", self.programs.clone()),
+            ("brightness", self.brightness.clone()),
+            ("windows", self.windows.clone()),
         ]
     }
 }
@@ -67,6 +77,11 @@ impl Live {
     pub fn wake(&self) {
         self.wake.notify_one();
     }
+
+    /// Whether a device looks at the panel now. One in a pocket does not.
+    pub fn is_watched(&self) -> bool {
+        self.now.receiver_count() > 0
+    }
 }
 
 /// Reads this PC for as long as the program runs.
@@ -75,7 +90,7 @@ pub async fn run(deck: Arc<Deck>) {
     let mut count = 0;
     let mut woken = true;
     loop {
-        if deck.live.now.receiver_count() == 0 {
+        if !deck.live.is_watched() {
             deck.live.wake.notified().await;
             count = 0;
             continue;
@@ -97,7 +112,7 @@ pub async fn run(deck: Arc<Deck>) {
             *before = now;
             changed
         });
-        if slowly && shows(&deck, |show| matches!(show, Show::Usage { .. })) {
+        if slowly && shows(&deck.settings(), |show| matches!(show, Show::Usage { .. })) {
             let deck = deck.clone();
             tokio::spawn(async move { deck.noah.refresh_usage().await });
         }
@@ -107,42 +122,117 @@ pub async fn run(deck: Arc<Deck>) {
     }
 }
 
-fn shows(deck: &Deck, what: impl Fn(&Show) -> bool) -> bool {
-    let settings = deck.settings();
+fn shows(settings: &Settings, what: impl Fn(&Show) -> bool) -> bool {
     let mut tiles = settings.pages.iter().flat_map(|page| &page.tiles);
     tiles.any(|tile| what(&tile.show))
 }
 
 /// `woken` is a look right after something was pressed or changed.
 fn look(deck: &Deck, meter: &mut Meter, slowly: bool, woken: bool) -> Now {
+    let settings = deck.settings();
+    let shows = |what: fn(&Show) -> bool| shows(&settings, what);
     let mut now = deck.live.now.borrow().clone();
     now.revision = deck.revision();
-    if shows(deck, |show| matches!(show, Show::Mic | Show::Volume)) {
-        let past = deck.settings().past_mic;
-        now.sound = json!(deck.hands.sound(past.as_deref()));
+    if shows(|show| matches!(show, Show::Mic { .. } | Show::Volume)) {
+        let mics = own_mics(&settings);
+        now.sound = json!(deck.hands.sound(settings.past_mic.as_deref(), &mics));
     }
-    // The volume and the switch of the microphone offer the other devices as well.
-    let sounds =
-        |show: &Show| matches!(show, Show::Mic | Show::Volume | Show::Output | Show::Input);
-    if (slowly || woken) && shows(deck, sounds) {
-        now.devices = json!(deck.hands.devices());
+    if slowly || woken {
+        // The volume offers the other speakers as well, and the switch of the microphone says its name.
+        if shows(|show| {
+            matches!(
+                show,
+                Show::Mic { .. } | Show::Volume | Show::Output { .. } | Show::Input { .. }
+            )
+        }) {
+            now.devices = json!(deck.hands.devices());
+        }
+        now.notices = notices(deck, &settings);
+        now.windows = match shows(|show| matches!(show, Show::Windows)) {
+            true => windows(deck),
+            false => Value::Null,
+        };
+        // From the clock and the month, the Calendar can be opened.
+        now.programs =
+            match shows(|show| matches!(show, Show::Programs { .. } | Show::Clock | Show::Month)) {
+                true => json!(deck.hands.programs()),
+                false => Value::Null,
+            };
     }
     if slowly {
-        let battery = shows(deck, |show| matches!(show, Show::Battery { .. }));
-        if battery || shows(deck, |show| matches!(show, Show::System { .. })) {
-            let gpu = shows(
-                deck,
-                |show| matches!(show, Show::System { parts } if parts.contains(&Part::Gpu)),
-            );
+        let battery = shows(|show| matches!(show, Show::Battery { .. }));
+        if battery || shows(|show| matches!(show, Show::System { .. })) {
+            let gpu =
+                shows(|show| matches!(show, Show::System { parts } if parts.contains(&Part::Gpu)));
             now.pc = json!(meter.read(gpu));
         }
         if battery {
             now.batteries = deck.batteries.read();
         }
-        if shows(deck, |show| matches!(show, Show::Media)) {
+        if shows(|show| matches!(show, Show::Brightness)) {
+            now.brightness = json!(deck.hands.brightness());
+        }
+        if shows(|show| matches!(show, Show::Media)) {
             now.media = json!(deck.live.player.read());
         }
         now.usage = deck.noah.usage();
+        if now.usage.is_null()
+            && shows(|show| matches!(show, Show::Usage { .. }))
+            && (deck.hands.programs().iter()).any(|one| one.id == NOAH && one.running)
+        {
+            // NOAH is open and asks the AI programs, which takes a while the first time.
+            now.usage = json!("reading");
+        }
     }
     now
+}
+
+/// The microphones that have a switch of their own.
+pub fn own_mics(settings: &Settings) -> Vec<String> {
+    let tiles = settings.pages.iter().flat_map(|page| &page.tiles);
+    let mut mics: Vec<String> = tiles
+        .filter_map(|tile| match &tile.show {
+            Show::Mic { of: Some(of) } => Some(of.id.clone()),
+            _ => None,
+        })
+        .collect();
+    mics.sort();
+    mics.dedup();
+    mics
+}
+
+fn windows(deck: &Deck) -> Value {
+    let all = deck.hands.windows().into_iter().map(|window| {
+        let logo = (!window.path.is_empty())
+            .then(|| deck.logo(&window.path))
+            .flatten();
+        let mut window = json!(window);
+        window["logo"] = json!(logo.map(|name| address(&name)));
+        window
+    });
+    Value::Array(all.collect())
+}
+
+/// Nothing is even read of them until the user lets Deck show them.
+fn notices(deck: &Deck, settings: &Settings) -> Value {
+    if settings.notices != Some(true) {
+        return Value::Null;
+    }
+    let Some(all) = deck.hands.notices() else {
+        return Value::Null;
+    };
+    let all = all.into_iter().map(|notice| {
+        let logo = (!notice.from.is_empty())
+            .then(|| deck.logo(&apps::app(&notice.from)))
+            .flatten();
+        let mut notice = json!(notice);
+        notice["logo"] = json!(logo.map(|name| address(&name)));
+        notice
+    });
+    Value::Array(all.collect())
+}
+
+/// Where a phone finds the picture of a program.
+pub fn address(logo: &str) -> String {
+    format!("/api/logo/{logo}")
 }

@@ -1,6 +1,7 @@
 /** The phones and tablets that show the panel, over USB and over Wi-Fi. */
 import { Actions, Ask, Badge, Box, Button, Empty, Hint, IconButton, Item, Moai, Note, Page, Problem, QrCode, Section, Switch, type Toast } from "@noah/ui";
-import { Download, ExternalLink, Globe, QrCode as QrIcon, Unlink, X } from "lucide-react";
+import { Download, ExternalLink, Globe, QrCode as QrIcon, Unlink, X } from "@noah/ui/signs";
+import { deck } from "@noah/ui/statues/deck";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type Invitation, type Overview, type UsbDevice } from "./api";
 import type { T } from "./i18n";
@@ -41,7 +42,7 @@ function Cable({ overview, first, t, run }: { overview: Overview; first: boolean
           {overview.usb.map((device) => {
             const on = !overview.usbOff.includes(device.serial);
             return (
-              <Item key={device.serial} picture={<Moai of="deck" size={40} state={on && device.linked ? "whole" : "ghost"} />} title={device.name} text={standing(device, on, t)}
+              <Item key={device.serial} picture={<Moai of={deck} size={40} state={on && device.linked ? "whole" : "ghost"} />} title={device.name} text={standing(device, on, t)}
                 end={<Switch bare label={t("useAs", { name: device.name })} on={on} onChange={(value) => void run(api.setUsb(device.serial, value))} />}>
                 {on && device.linked && <OnDevice device={device} t={t} run={run} />}
               </Item>
@@ -98,7 +99,7 @@ function Air({ overview, first, t, run, say }: { overview: Overview; first: bool
       <Box plain>
         <Switch label={t("wifiOn")} hint={t("wifiHint")} on={overview.wifi} onChange={(on) => { setInvitation(undefined); void run(api.setWifi(on)); }} />
         {overview.wifi && paired.map((device) => (
-          <Item plain key={device.id} picture={<Moai of="deck" size={40} state={device.here ? "whole" : "ghost"} />} title={device.name}
+          <Item plain key={device.id} picture={<Moai of={deck} size={40} state={device.here ? "whole" : "ghost"} />} title={device.name}
             text={device.here ? <Badge tone="good" dot>{t("linked")}</Badge> : t("notHere")}
             end={<IconButton kind="quiet" name={t("forget", { name: device.name })} icon={Unlink} aria-expanded={sure === device.id} onClick={() => setSure(sure === device.id ? null : device.id)} />}>
             {sure === device.id && <Ask danger text={t("forgetSure", { name: device.name })} close={{ name: t("close"), run: () => setSure(null) }}><Button kind="danger" icon={Unlink} onClick={() => { setSure(null); void run(api.forget(device.id)); }}>{t("forgetDo")}</Button></Ask>}

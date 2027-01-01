@@ -4,7 +4,9 @@ use crate::batteries::Batteries;
 use crate::hands::Hands;
 use crate::live::Live;
 use crate::lock;
+use crate::logos::Logos;
 use crate::noah::Noah;
+use crate::quiet::Quiet;
 use crate::settings::{Paired, Settings};
 use noah_kit::files;
 use sha2::{Digest, Sha256};
@@ -36,6 +38,8 @@ pub struct Deck {
     pub batteries: Batteries,
     pub files: Files,
     pub live: Live,
+    pub logos: Logos,
+    pub quiet: Quiet,
 }
 
 /// Something nobody can guess.
@@ -62,6 +66,7 @@ impl Deck {
     ) -> Self {
         Self {
             settings: Mutex::new(files::load(&file)),
+            quiet: Quiet::new(file.with_file_name("quiet")),
             file,
             revision: AtomicU64::new(1),
             code: Mutex::default(),
@@ -71,7 +76,13 @@ impl Deck {
             batteries: Batteries::here(),
             files: Box::new(files),
             live: Live::default(),
+            logos: Logos::default(),
         }
+    }
+
+    /// The name of the picture of a program, which is drawn first if need be.
+    pub fn logo(&self, path: &str) -> Option<String> {
+        self.logos.name(path, |path| self.hands.logo(path))
     }
 
     pub fn settings(&self) -> Settings {
