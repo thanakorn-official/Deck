@@ -16,7 +16,7 @@ const th = {
   nothing: "ไม่มีเพลงเล่นอยู่", previous: "เพลงก่อน", play: "เล่น", pause: "หยุด", next: "เพลงถัดไป",
   video: "วิดีโอ", videoLarge: "แตะเพื่อดูเต็มจอ", videoControls: "แสดงปุ่ม", videoHide: "ซ่อนปุ่ม", videoWhole: "ทั้งหน้าต่าง", videoWindow: "เลือกหน้าต่าง", videoAuto: "หน้าต่างที่เล่นอยู่", videoUp: "เปิดขึ้นมาบนคอม",
   "video.waiting": "กำลังเปิดภาพ…", "video.none": "ไม่มีวิดีโอเล่นอยู่", "video.small": "หน้าต่างวิดีโอย่ออยู่", "video.covered": "มีหน้าต่างอื่นบัง ภาพเลยหยุด", "video.still": "ภาพไม่ขยับ",
-  "videoHint.none": "เปิดวิดีโอบนคอม หรือกดเลือกหน้าต่างเอง", "videoHint.covered": "เลื่อนหน้าต่างวิดีโอออกมาให้เห็นสักส่วน แล้วภาพจะเดินต่อ", "videoHint.still": "บางเว็บห้ามแสดงวิดีโอที่อื่น ภาพจึงเป็นสีดำ",
+  "videoHint.none": "เปิดวิดีโอบนคอม หรือกดเลือกหน้าต่างเอง", "videoHint.covered": "เลื่อนหน้าต่างวิดีโอออกมาให้เห็นสักส่วน แล้วภาพจะเดินต่อ", "videoHint.still": "บางเว็บห้ามแสดงวิดีโอที่อื่น ภาพจึงเป็นสีดำ", "video.shut": "ยังไม่อนุญาตให้ดูจอเครื่องนั้น", "videoHint.shut": "ในเครื่องนั้น เปิด Cast แล้วให้สิทธิ์ \"ดูจอเครื่องนี้\" กับคอมเครื่องนี้",
   cpu: "CPU", gpu: "GPU", memory: "แรม", disk: "ดิสก์", free: "ว่าง {gigabytes} GB", receive: "โหลด", send: "ส่ง", thisPc: "คอม", charging: "ชาร์จอยู่", onBattery: "ใช้แบต", plugged: "คอมไม่มีแบต", notHere: "ไม่ได้ต่ออยู่", batteryNone: "ยังไม่มีอุปกรณ์ต่ออยู่", batteryFrom: "แบตของอุปกรณ์อ่านจาก Battery",
   usage: "การใช้ AI", usageFrom: "โควตาของ AI อ่านจาก NOAH", usageNone: "ยังไม่ได้เชื่อม AI ไว้ใน NOAH", usageReading: "กำลังอ่านโควตา", usageGone: "ยังไม่มีข้อมูลของ AI ที่เลือกไว้", more: "ดูทั้งหมด",
   timer: "จับเวลา", start: "แตะเพื่อเริ่ม", stop: "แตะเพื่อพัก", goOn: "แตะเพื่อเดินต่อ", over: "หมดเวลา", reset: "เริ่มใหม่",
@@ -28,6 +28,13 @@ const th = {
   unpaired: "เครื่องนี้ยังไม่ได้จับคู่", unpairedHint: `เปิด Deck บนคอม ไปที่หน้าอุปกรณ์ กด "เพิ่มเครื่องผ่าน ${WIFI}" แล้วสแกน QR ที่ขึ้นมา`,
   code: "QR นี้ใช้ไม่ได้แล้ว", codeHint: "แต่ละ QR ใช้ได้ครั้งเดียวภายใน 5 นาที สร้างใหม่บนคอมแล้วสแกนอีกครั้ง",
   gone: "ปุ่มนี้ถูกลบไปแล้ว",
+  pcs: "เลือกคอม", pcHere: "คอมเครื่องนี้", pcHereHint: "เครื่องที่แผงนี้ต่ออยู่", pcOpen: "แตะเพื่อใช้แผงของเครื่องนี้", pcShut: "ยังไม่อนุญาต", pcBack: "กลับมาเครื่องนี้",
+  pcsNone: "ยังไม่มีคอมเครื่องอื่นต่ออยู่ เปิด Cast บนเครื่องนั้น และใช้คีย์เดียวกัน", castOpen: "เปิด Cast",
+  castClosed: "Cast ปิดอยู่", castClosedHint: "คอมต่อถึงกันผ่าน Cast เปิดไว้ก่อน แล้วเครื่องอื่นจะขึ้นมาที่นี่",
+  castOff: "Cast ยังไม่ได้ต่อกับเครื่องอื่น", castOffHint: "เปิดการเชื่อมต่อคอมในหน้าคอมเครื่องอื่นของ Cast",
+  pcAway: "ติดต่อไม่ได้", pcAwayHint: "เครื่องอาจปิดหรือหลับอยู่ พอกลับมาแผงจะต่อเอง",
+  pcNotAllowed: "ยังไม่อนุญาต", pcNotAllowedHint: "ในเครื่องนั้น เปิด Cast แล้วให้สิทธิ์ \"ใช้เครื่องนี้ผ่านแผง Deck\" กับคอมเครื่องนี้ ต้องเป็น Cast 0.15 ขึ้นไป",
+  pcNoDeck: "Deck ไม่ได้เปิดอยู่", pcNoDeckHint: "เปิด Deck ในเครื่องนั้น ต้องเป็นรุ่น 2.12 ขึ้นไป",
 };
 const en: Record<keyof typeof th, string> = {
   live: "Microphone on", muted: "Muted", none: "The PC has no microphone", toMute: "Tap to mute", toLive: "Tap to unmute",
@@ -42,7 +49,7 @@ const en: Record<keyof typeof th, string> = {
   nothing: "Nothing is playing", previous: "Previous track", play: "Play", pause: "Pause", next: "Next track",
   video: "Video", videoLarge: "Tap for full screen", videoControls: "Show controls", videoHide: "Hide controls", videoWhole: "Whole window", videoWindow: "Choose a window", videoAuto: "The one that plays", videoUp: "Bring it up on the PC",
   "video.waiting": "Getting the picture…", "video.none": "No video is playing", "video.small": "The video's window is minimized", "video.covered": "Stopped behind another window", "video.still": "The picture stands still",
-  "videoHint.none": "Play a video on the PC, or choose a window yourself.", "videoHint.covered": "Move the video's window so that a part of it shows, and it goes on.", "videoHint.still": "Some sites do not let a video be shown elsewhere, and it stays black.",
+  "videoHint.none": "Play a video on the PC, or choose a window yourself.", "videoHint.covered": "Move the video's window so that a part of it shows, and it goes on.", "videoHint.still": "Some sites do not let a video be shown elsewhere, and it stays black.", "video.shut": "You may not see that PC's screen yet", "videoHint.shut": "On that PC, open Cast and let this PC see its screen.",
   cpu: "CPU", gpu: "GPU", memory: "Memory", disk: "Disk", free: "{gigabytes} GB free", receive: "Down", send: "Up", thisPc: "PC", charging: "Charging", onBattery: "On battery", plugged: "The PC has no battery", notHere: "Not connected", batteryNone: "No device is connected", batteryFrom: "Battery knows how full your devices are",
   usage: "AI usage", usageFrom: "NOAH knows your AI limits", usageNone: "No AI is connected in NOAH", usageReading: "Reading your limits", usageGone: "Nothing known about the chosen AI", more: "Show all",
   timer: "Timer", start: "Tap to start", stop: "Tap to pause", goOn: "Tap to go on", over: "Time is up", reset: "Start over",
@@ -54,6 +61,13 @@ const en: Record<keyof typeof th, string> = {
   unpaired: "This device is not paired", unpairedHint: `Open Deck on the PC, go to Devices, press "Add a device over ${WIFI}" and scan the QR code.`,
   code: "This QR code no longer works", codeHint: "Each code works once, within 5 minutes. Make a new one on the PC and scan again.",
   gone: "This button was removed",
+  pcs: "Choose a PC", pcHere: "This PC", pcHereHint: "The one this panel is connected to", pcOpen: "Tap to use its panel", pcShut: "Not allowed yet", pcBack: "Back to this PC",
+  pcsNone: "No other PC is connected. Open Cast on it, with the same key.", castOpen: "Open Cast",
+  castClosed: "Cast is closed", castClosedHint: "Cast connects your PCs. Open it, and the others show up here.",
+  castOff: "Cast is not connected to other PCs", castOffHint: "Turn the connection on in Cast, on the page of other PCs.",
+  pcAway: "Cannot be reached", pcAwayHint: "It may be off or asleep. The panel connects again by itself.",
+  pcNotAllowed: "Not allowed yet", pcNotAllowedHint: "On that PC, open Cast and let this PC use it through Deck's panel. It needs Cast 0.15 or newer.",
+  pcNoDeck: "Deck is not open there", pcNoDeckHint: "Open Deck on that PC. It needs version 2.12 or newer.",
 };
 export const words = (language: "th" | "en") => translator<keyof typeof th>({ th, en }, language);
 export type T = ReturnType<typeof words>;

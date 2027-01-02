@@ -12,7 +12,7 @@ import type { Common } from "./tile";
 import type { T } from "./words";
 
 /** `waiting` until the first picture is here; the PC says the rest. */
-type Standing = "waiting" | "fine" | "covered" | "still" | "none" | "small";
+type Standing = "waiting" | "fine" | "covered" | "still" | "none" | "small" | "shut";
 interface Wanted { w: number; h: number; window: string | null; whole: boolean }
 
 /** So many are asked for at a time, which leaves room for what else this page asks. On a tablet the way and the unpacking of a picture take longer than it is shown. */
@@ -85,6 +85,7 @@ function usePictures(canvas: RefObject<HTMLCanvasElement | null>, { w, h, window
           if (over) return;
           if (error instanceof Refusal && error.reason === "videoNone") say("none");
           else if (error instanceof Refusal && error.reason === "videoSmall") say("small", error.about);
+          else if (error instanceof Refusal && error.reason === "pcNotSeen") say("shut");
           // The PC counts anew when Deck was started again.
           after = drawn = 0;
           await wait(1000);
@@ -144,9 +145,9 @@ function Theatre({ media, windows, window, whole, t, run, onWindow, onWhole, onC
   const pick = (id: string | null) => { buzz(15); onWindow(id); setChoosing(false); };
   const title = window ? windows.find((one) => one.id === window)?.title : media?.title;
   return (
-    <div className="stage" data-bare={bare ? "" : undefined}>
+    <div className="film" data-bare={bare ? "" : undefined}>
       <button type="button" className="screen" aria-label={t(bare ? "videoControls" : "videoHide")} onClick={() => { if (choosing) setChoosing(false); else if (bare) touch(); else if (fine) setBare(true); }}>
-        <canvas ref={canvas} hidden={standing === "none" || standing === "small"} />
+        <canvas ref={canvas} hidden={standing === "none" || standing === "small" || standing === "shut"} />
       </button>
       <header><strong>{title || t("video")}</strong><IconButton name={t("close")} icon={X} onClick={onClose} /></header>
       {!fine && <Trouble standing={standing} away={away} t={t} run={run} full />}
@@ -156,7 +157,7 @@ function Theatre({ media, windows, window, whole, t, run, onWindow, onWhole, onC
           <button type="button" className="play" aria-label={t(plays ? "pause" : "play")} onClick={() => press("play")}>{plays ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}</button>
           <button type="button" aria-label={t("next")} disabled={!media} onClick={() => press("next")}><SkipForward aria-hidden="true" /></button>
         </span>}
-        <span className="ways">
+        <span className="looks">
           <button type="button" aria-pressed={whole} onClick={() => { buzz(15); touch(); onWhole(!whole); }}><Scan size={20} aria-hidden="true" />{t("videoWhole")}</button>
           <button type="button" aria-expanded={choosing} onClick={() => setChoosing(!choosing)}><AppWindow size={20} aria-hidden="true" />{t("videoWindow")}</button>
         </span>
@@ -182,7 +183,7 @@ function Trouble({ standing, away, t, run, full = false }: { standing: Exclude<S
     <div className="off" aria-busy={standing === "waiting"}>
       <Tv aria-hidden="true" />
       <span>{t(`video.${standing}`)}</span>
-      {full && standing === "none" && <small>{t("videoHint.none")}</small>}
+      {full && (standing === "none" || standing === "shut") && <small>{t(`videoHint.${standing}`)}</small>}
       {full && standing === "small" && away && <Button onClick={() => { buzz(15); run(api.turnTo(away)); }}>{t("videoUp")}</Button>}
     </div>
   );
@@ -202,7 +203,7 @@ export const Video = memo(function Video({ media, windows, asleep, t, run, w, h 
   const { standing, away } = usePictures(canvas, { w: sharp(w), h: sharp(h), window, whole }, seen && !large && !asleep);
   const shut = useCallback(() => setLarge(false), []);
   const name = window ? all.find((one) => one.id === window)?.title : media?.title;
-  const shows = standing !== "none" && standing !== "small" && standing !== "waiting";
+  const shows = standing !== "none" && standing !== "small" && standing !== "shut" && standing !== "waiting";
   const paused = shows && !window && media !== null && !media.playing;
   return (
     <div ref={box} className="video" data-shows={shows || asleep ? "" : undefined}>

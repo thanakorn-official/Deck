@@ -15,17 +15,20 @@ body { overflow: hidden; overscroll-behavior: none; -webkit-tap-highlight-color:
 #root > header nav button::before { content: ""; width: 9px; height: 9px; border-radius: 3px; background: var(--line-2); transition: width 160ms, background 160ms; }
 #root > header nav button[aria-current]::before { width: 24px; background: var(--ink); }
 .tools { display: flex; gap: 2px; }
-.tools .ui-button, .bell { min-width: 42px; height: 42px; padding: 0; border: 0; border-radius: 12px; background: none; color: var(--ink-2); display: flex; align-items: center; justify-content: center; gap: 5px; }
-.tools .ui-button[aria-pressed="true"] { color: var(--ink); background: var(--wash); }
+.tools > .ui-button, .bell, .which { min-width: 42px; height: 42px; padding: 0; border: 0; border-radius: 12px; background: none; color: var(--ink-2); display: flex; align-items: center; justify-content: center; gap: 5px; }
+.tools > .ui-button[aria-pressed="true"] { color: var(--ink); background: var(--wash); }
 .tools > button:active { background: var(--press); }
-.bell[data-some] { padding: 0 12px; color: var(--ink); background: var(--wash); }
+.bell[data-some], .which[data-far] { padding: 0 12px; color: var(--ink); background: var(--wash); }
 .bell b { font: 800 17px/1 var(--font-display); }
+
+.which b { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 15px/1.5 var(--font-display); }
 
 main { flex: 1; min-height: 0; transition: opacity 150ms; }
 main[data-offline] { opacity: 0.35; pointer-events: none; }
 main.alone { display: grid; place-content: center; justify-items: center; gap: 10px; padding: 0 24px; text-align: center; text-wrap: balance; }
 main.alone h1 { font-size: 27px; font-weight: 800; line-height: 1.4; }
 main.alone p { max-width: 34ch; color: var(--ink-2); }
+main.alone p strong { display: block; color: var(--ink); } main.alone .ui-actions { margin-top: 10px; }
 
 /* The room between two pages belongs to them, so it is never seen beside a page that stands still. */
 .pager { display: flex; height: 100%; margin: 0 var(--side); overflow: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior: contain; }
@@ -45,6 +48,12 @@ dialog h2 { display: flex; align-items: center; gap: 9px; font-size: 19px; line-
 dialog section > h2 { margin-bottom: 6px; }
 dialog .ui-button { min-height: 48px; }
 dialog .ui-actions > .ui-button { flex: 1 1 auto; }
+.aside-note { color: var(--ink-2); text-wrap: pretty; }
+/* The PCs to choose from */
+.pcs { margin: 0 -8px; padding: 0; display: grid; gap: 2px; list-style: none; }
+.pcs button { width: 100%; min-height: 60px; padding: 8px 12px; border: 0; border-radius: 14px; background: none; display: flex; align-items: center; gap: 14px; text-align: left; }
+.pcs button:active { background: var(--press); } .pcs button[aria-pressed="true"] { background: var(--wash); } .pcs button:disabled { color: var(--ink-2); }
+.pcs svg { flex: none; } .pcs span { flex: 1; min-width: 0; display: grid; } .pcs strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .pcs small { color: var(--ink-2); font-size: 14px; }
 dialog.all { padding: 14px 14px 20px; } dialog.all > .ui-actions { padding: 0 6px; }
 
 .notice { position: fixed; right: 16px; bottom: max(16px, env(safe-area-inset-bottom)); left: 16px; margin: auto; width: fit-content; max-width: min(520px, calc(100% - 32px)); padding: 12px 18px; border-radius: 14px; background: var(--ink); color: var(--surface); text-align: center; text-wrap: balance; }

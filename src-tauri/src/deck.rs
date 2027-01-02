@@ -6,6 +6,7 @@ use crate::live::Live;
 use crate::lock;
 use crate::logos::Logos;
 use crate::noah::Noah;
+use crate::pcs::Pcs;
 use crate::quiet::Quiet;
 use crate::settings::{Paired, Settings};
 use crate::video::Video;
@@ -14,8 +15,8 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::io;
 use std::path::PathBuf;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// How long a QR code can be used.
@@ -42,6 +43,7 @@ pub struct Deck {
     pub logos: Logos,
     pub quiet: Quiet,
     pub video: Video,
+    pub pcs: Arc<Pcs>,
 }
 
 /// Something nobody can guess.
@@ -80,6 +82,7 @@ impl Deck {
             live: Live::default(),
             logos: Logos::default(),
             video: Video::default(),
+            pcs: Arc::new(Pcs::here()),
         }
     }
 

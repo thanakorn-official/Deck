@@ -163,29 +163,29 @@ dialog .days { --cell: 46px; } dialog .days :is(th, td) { height: 42px; }
 
 /* ---- A video: the picture is the tile, and a tap makes it the whole screen */
 .video { display: grid; }
-.video > button, .stage .screen { position: relative; min-width: 0; min-height: 0; padding: 0; border: 0; color: #fff; background: #000; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; overflow: hidden; }
+.video > button, .film .screen { position: relative; min-width: 0; min-height: 0; padding: 0; border: 0; color: #fff; background: #000; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; overflow: hidden; }
 .video > button { border-radius: var(--corner); } .video:not([data-shows]) > button { color: var(--ink-2); background: var(--raised); }
 .video > button:active { opacity: 0.82; }
-.video canvas, .stage canvas { display: block; width: 100%; height: 100%; object-fit: contain; } .video canvas[hidden], .stage canvas[hidden] { display: none; }
+.video canvas, .film canvas { display: block; width: 100%; height: 100%; object-fit: contain; } .video canvas[hidden], .film canvas[hidden] { display: none; }
 .video > button > * { grid-area: 1 / 1; } .video > button > img { width: 100%; height: 100%; object-fit: cover; }
 .video .sign { z-index: 1; width: clamp(40px, calc(var(--h) * 0.3), 76px); height: auto; padding: clamp(9px, calc(var(--h) * 0.07), 18px); border-radius: 50%; color: #fff; background: rgb(12 13 14 / 72%); }
 .off { max-width: 100%; padding: 6px 12px; display: grid; justify-items: center; gap: 6px; text-align: center; text-wrap: balance; font-size: clamp(13px, calc(var(--h, 400px) * 0.1), 18px); line-height: 1.4; } .off > svg { width: auto; height: clamp(22px, calc(var(--h, 400px) * 0.22), 48px); }
 .aside { align-self: end; margin: 0 8px 10px; padding: 5px 12px; border-radius: 10px; color: #fff; background: rgb(12 13 14 / 78%); font-size: 14px; line-height: 1.45; display: grid; text-align: center; } .aside strong { font-weight: 600; }
 
 dialog.theatre { width: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border-radius: 0; color: #fff; background: #000; overflow: hidden; } dialog.theatre[open] { width: 100%; height: 100%; gap: 0; }
-.stage { --on: #fff; --under: #17191c; position: relative; width: 100%; height: 100%; overflow: hidden; } .stage .screen { position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; }
-.stage > :is(header, footer) { position: absolute; z-index: 1; right: 0; left: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 22px; pointer-events: none; transition: opacity 180ms; }
-.stage > header { top: 0; padding-top: max(14px, env(safe-area-inset-top)); background: linear-gradient(rgb(0 0 0 / 76%), rgb(0 0 0 / 52%) 60%, transparent); } .stage > footer { bottom: 0; flex-wrap: wrap; padding-bottom: max(18px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgb(0 0 0 / 52%) 40%, rgb(0 0 0 / 76%)); }
-.stage > * :is(button, .ui-button) { pointer-events: auto; } .stage[data-bare] > :is(header, footer) { opacity: 0; } .stage[data-bare] > :is(header, footer) * { pointer-events: none; }
-.stage > header strong { min-width: 0; font-size: 19px; line-height: 1.45; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .stage > header .ui-button { flex: none; width: 52px; height: 52px; border: 0; color: #fff; background: rgb(255 255 255 / 14%); }
-.stage .controls { gap: 10px; } .stage .controls button { width: 58px; height: 58px; } .stage .controls .play { width: 66px; height: 66px; } .stage .controls svg { width: 30px; height: 30px; }
-.ways { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; } .ways button { min-height: 50px; padding: 0 16px; border: 0; border-radius: 14px; color: #fff; background: rgb(255 255 255 / 14%); display: flex; align-items: center; gap: 8px; font-weight: 600; } .ways button:is([aria-pressed="true"], [aria-expanded="true"]) { color: #17191c; background: #fff; }
-.stage > .off, .stage > .aside { position: absolute; z-index: 1; top: 50%; left: 50%; width: max-content; max-width: min(480px, calc(100% - 40px)); margin: 0; transform: translate(-50%, -50%); font-size: 18px; } .stage > .off small { font-size: 15px; } .stage > .off .ui-button { margin-top: 8px; pointer-events: auto; }
-.stage > .aside { padding: 12px 18px; border-radius: 16px; font-size: 16px; } .stage > .aside span { font-size: 14.5px; }
+.film { --on: #fff; --under: #17191c; position: relative; width: 100%; height: 100%; overflow: hidden; } .film .screen { position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; }
+.film > :is(header, footer) { position: absolute; z-index: 1; right: 0; left: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 22px; pointer-events: none; transition: opacity 180ms; }
+.film > header { top: 0; padding-top: max(14px, env(safe-area-inset-top)); background: linear-gradient(rgb(0 0 0 / 76%), rgb(0 0 0 / 52%) 60%, transparent); } .film > footer { bottom: 0; flex-wrap: wrap; padding-bottom: max(18px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgb(0 0 0 / 52%) 40%, rgb(0 0 0 / 76%)); }
+.film > * :is(button, .ui-button) { pointer-events: auto; } .film[data-bare] > :is(header, footer) { opacity: 0; } .film[data-bare] > :is(header, footer) * { pointer-events: none; }
+.film > header strong { min-width: 0; font-size: 19px; line-height: 1.45; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .film > header .ui-button { flex: none; width: 52px; height: 52px; border: 0; color: #fff; background: rgb(255 255 255 / 14%); }
+.film .controls { gap: 10px; } .film .controls button { width: 58px; height: 58px; } .film .controls .play { width: 66px; height: 66px; } .film .controls svg { width: 30px; height: 30px; }
+.looks { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; } .looks button { min-height: 50px; padding: 0 16px; border: 0; border-radius: 14px; color: #fff; background: rgb(255 255 255 / 14%); display: flex; align-items: center; gap: 8px; font-weight: 600; } .looks button:is([aria-pressed="true"], [aria-expanded="true"]) { color: #17191c; background: #fff; }
+.film > .off, .film > .aside { position: absolute; z-index: 1; top: 50%; left: 50%; width: max-content; max-width: min(480px, calc(100% - 40px)); margin: 0; transform: translate(-50%, -50%); font-size: 18px; } .film > .off small { font-size: 15px; } .film > .off .ui-button { margin-top: 8px; pointer-events: auto; }
+.film > .aside { padding: 12px 18px; border-radius: 16px; font-size: 16px; } .film > .aside span { font-size: 14.5px; }
 .choose { position: absolute; z-index: 2; right: 22px; bottom: 92px; width: min(400px, calc(100% - 28px)); max-height: calc(100% - 180px); margin: 0; padding: 6px; overflow-y: auto; list-style: none; border-radius: 18px; color: var(--ink); background: var(--surface); }
 .choose button { width: 100%; min-height: 50px; padding: 6px 12px; border: 0; border-radius: 12px; background: none; display: flex; align-items: center; gap: 12px; text-align: left; } .choose button:active { background: var(--press); } .choose button[aria-pressed="true"] { font-weight: 700; background: var(--wash); }
 .choose :is(svg, img) { flex: none; } .choose span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (max-width: 420px) { .stage > :is(header, footer) { padding-right: 14px; padding-left: 14px; } .choose { right: 14px; bottom: 150px; } }
+@media (max-width: 420px) { .film > :is(header, footer) { padding-right: 14px; padding-left: 14px; } .choose { right: 14px; bottom: 150px; } }
 
 /* ---- The timer: wound up it is full, and then runs empty */
 .timer { position: relative; display: grid; }

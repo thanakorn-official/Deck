@@ -1,6 +1,6 @@
 /** The phones and tablets that show the panel, over USB and over Wi-Fi. */
 import { Actions, Ask, Badge, Box, Button, Empty, Hint, IconButton, Item, Moai, Note, Page, Problem, QrCode, Section, Switch, type Toast } from "@noah/ui";
-import { Download, ExternalLink, Globe, QrCode as QrIcon, Unlink, X } from "@noah/ui/signs";
+import { Download, ExternalLink, Globe, Monitor, QrCode as QrIcon, Unlink, X } from "@noah/ui/signs";
 import { deck } from "@noah/ui/statues/deck";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type Invitation, type Overview, type UsbDevice } from "./api";
@@ -123,6 +123,22 @@ function Air({ overview, first, t, run, say }: { overview: Overview; first: bool
   );
 }
 
+/** Cast connects PCs and keeps what each may do. Here one only sees what came of it. */
+function Computers({ of: { cast, pcs }, t, run }: { of: Overview["pcs"]; t: T; run: Run }) {
+  if (cast === "missing") return <Hint>{t("castMissing")}</Hint>;
+  const open = <Actions><Button icon={ExternalLink} onClick={() => void run(api.tryAction({ type: "program", id: "cast" }))}>{t("castOpen")}</Button></Actions>;
+  if (cast !== "on") return <><Hint>{t(cast === "closed" ? "castClosed" : "castOff")}</Hint>{open}</>;
+  if (pcs.length === 0) return <><div className="ways-none"><Empty title={t("pcsNone")} text={t("pcsNoneHint")} /></div>{open}</>;
+  return (
+    <>
+      <Box label={t("pcs")}>
+        {pcs.map((pc) => <Item key={pc.id} picture={<Monitor size={28} aria-hidden="true" />} title={pc.name} text={pc.open ? <Badge tone="good" dot>{t("pcOpen")}</Badge> : t("pcShut")} />)}
+      </Box>
+      <Hint>{t(pcs.some((pc) => pc.open) ? "pcsHow" : "pcShutHint")}</Hint>
+    </>
+  );
+}
+
 export function DevicesPage({ overview, first, wrong, t, run, say, close }: {
   /** Nothing has ever shown the panel. */
   overview: Overview; first: boolean; wrong: ReactNode; t: T; run: Run; say: (toast: Omit<Toast, "id">) => void; close: () => void;
@@ -134,6 +150,7 @@ export function DevicesPage({ overview, first, wrong, t, run, say, close }: {
       <div className="ways">
         <Section title={t("usb")} hint={t("usbFor")}><Cable overview={overview} first={first} t={t} run={run} /></Section>
         <Section title={t("wifi")} hint={t("wifiFor")}><Air overview={overview} first={first} t={t} run={run} say={say} /></Section>
+        {!first && <Section title={t("pcs")} hint={t("pcsFor")}><Computers of={overview.pcs} t={t} run={run} /></Section>}
       </div>
     </Page>
   );

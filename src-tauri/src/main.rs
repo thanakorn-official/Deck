@@ -15,6 +15,7 @@ mod media;
 mod noah;
 mod notices;
 mod pc;
+mod pcs;
 mod programs;
 mod quiet;
 mod server;
@@ -126,6 +127,8 @@ struct Overview {
     quiet: bool,
     /// Whether Windows lets programs read the notifications.
     notice_access: bool,
+    /// The other PCs whose Deck the panel can show.
+    pcs: pcs::View,
     version: String,
 }
 
@@ -161,6 +164,7 @@ fn overview(app: AppHandle, deck: Known<'_>, links: tauri::State<'_, Links>) -> 
         quiet: settings.quiet,
         // Of no concern while they are not shown.
         notice_access: settings.notices != Some(true) || notices::may(),
+        pcs: deck.pcs.view(|| programs::is_installed(programs::CAST)),
         version: app.package_info().version.to_string(),
     }
 }
@@ -592,7 +596,7 @@ fn wifi_port(deck: &Deck) -> u16 {
 /// Serves for as long as the program runs, and waits while another program has the port.
 async fn serve(deck: Arc<Deck>, way: Way, port: u16, taken: Arc<AtomicBool>) {
     let address = match way {
-        Way::Usb => Ipv4Addr::LOCALHOST,
+        Way::Usb | Way::Pc => Ipv4Addr::LOCALHOST,
         Way::Wifi => Ipv4Addr::UNSPECIFIED,
     };
     loop {
@@ -838,6 +842,9 @@ fn main() {
             tauri::async_runtime::spawn(serve(deck.clone(), Way::Usb, settings.port, taken));
             serve_wifi(&deck, &links);
             tauri::async_runtime::spawn(live::run(deck.clone()));
+            if let Some(cast) = castnoah_share::door::folder() {
+                tauri::async_runtime::spawn(server::serve_pcs(deck.clone(), cast));
+            }
             tauri::async_runtime::spawn(quiet::run(deck.clone(), || autostart::is_on(PRODUCT)));
             app.manage(deck);
             app.manage(links);

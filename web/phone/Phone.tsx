@@ -6,18 +6,20 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import type { Notice } from "../choice";
 import { arrange, isWide, places, type Room, type Swipe } from "../tile";
 import { failures, isFailure } from "../words";
-import { api, deviceName, Refusal, type Layout, type Page, type State } from "./api";
+import { api, deviceName, isFar, Refusal, showDeckOf, type Far, type Layout, type Page, type State } from "./api";
 import { app, type Theme } from "./app";
 import { readyBell } from "./bell";
 import { useDialog } from "./dialog";
 import { buzz, kept } from "./kept";
 import { connect } from "./live";
 import { Banner, NoticeList } from "./notices";
+import { Computers, keepPc, keptPc, type Other } from "./pcs";
 import { Place } from "./Tiles";
 import type { Doing } from "./tile";
 import { words, type T } from "./words";
 
-type Trouble = "offline" | "unpaired" | "code";
+/** That this PC cannot be reached, or that it cannot reach the other one. */
+type Trouble = "offline" | "unpaired" | "code" | Far;
 const UNKNOWN: State = { revision: 0, sound: null, devices: null, pc: null, media: null, usage: null, batteries: null, notices: null, programs: null, brightness: null, windows: null };
 
 function useAwake() {
@@ -170,23 +172,37 @@ function useNotices(known: Notice[] | null, run: Doing["run"]) {
   return { notices, notice, clear, news: news && notices?.some((one) => one.id === news.id) ? news : null, over: () => setNews(null) };
 }
 
+/** Everything of a PC goes when another one is shown. */
 export function Phone() {
+  const [pc, setPc] = useState(() => { const pc = keptPc(); showDeckOf(pc?.id ?? null); return pc; });
+  const show = useCallback((to: Other | null) => { keepPc(to); showDeckOf(to?.id ?? null); setPc(to); }, []);
+  return <Panel key={pc?.id ?? ""} pc={pc} show={show} />;
+}
+
+function Panel({ pc, show }: { pc: Other | null; show: (pc: Other | null) => void }) {
+  const pageOf = pc ? `page/${pc.id}` : "page";
   const [layout, setLayout] = useState<Layout | null>(null);
   const [state, setState] = useState(UNKNOWN);
   const [trouble, setTrouble] = useState<Trouble | null>(null);
   const [notice, setNotice] = useState("");
-  const [page, setPage] = useState(() => Number(kept.get("page")) || 0);
+  const [page, setPage] = useState(() => Number(kept.get(pageOf)) || 0);
   const language = layout?.language ?? (navigator.language.startsWith("th") ? "th" : "en");
   const t = useMemo(() => words(language), [language]);
 
+  const isOther = pc !== null;
   const lose = useCallback((error: unknown) => {
     const unpaired = error instanceof Refusal && error.status === 401;
+    if (isOther && error instanceof Refusal && !unpaired) {
+      // This PC is there, and says why the other one is not.
+      setTrouble(isFar(error.reason) ? error.reason : "pcAway");
+      return true;
+    }
     // A used code says more than that the device is not paired.
     setTrouble((before) => (unpaired ? (before === "code" ? "code" : "unpaired") : "offline"));
     // The app looks for the PC on every way it knows, and opens this page anew.
     app?.lost?.();
     return app === undefined;
-  }, []);
+  }, [isOther]);
 
   useEffect(() => {
     let stop: (() => void) | undefined;
@@ -231,12 +247,12 @@ export function Phone() {
   }, [notice]);
 
   const fail = useCallback((error: unknown) => {
-    if (!(error instanceof Refusal) || error.status === 401) lose(error);
+    if (!(error instanceof Refusal) || error.status === 401 || isFar(error.reason)) lose(error);
     else if (isFailure(error.reason)) setNotice(failures[language][error.reason]);
     else setNotice(words(language)(error.reason === "gone" ? "gone" : "offline"));
   }, [language, lose]);
   const run = useCallback((work: Promise<unknown>) => { void work.catch(fail); }, [fail]);
-  const turn = useCallback((to: number) => { kept.set("page", String(to)); setPage(to); }, []);
+  const turn = useCallback((to: number) => { kept.set(pageOf, String(to)); setPage(to); }, [pageOf]);
   // An alarm rings by itself, which a browser only allows once this page was tapped.
   const rings = layout?.pages.some(({ tiles }) => tiles.some((tile) => tile.kind === "timer" && tile.at)) ?? false;
   useEffect(() => {
@@ -251,7 +267,13 @@ export function Phone() {
 
   if (!layout || trouble === "unpaired" || trouble === "code") {
     if (!trouble) return null;
-    return <main className="alone"><Moai of={deck} size={170} state="ghost" /><h1>{t(trouble)}</h1><p>{t(`${trouble}Hint`)}</p></main>;
+    return (
+      <main className="alone">
+        <Moai of={deck} size={170} state="ghost" /><h1>{pc && trouble !== "offline" ? pc.name : t(trouble)}</h1>
+        <p>{pc && trouble !== "offline" && <strong>{t(trouble)}</strong>}{t(`${trouble}Hint`)}</p>
+        {pc && trouble !== "unpaired" && trouble !== "code" && <div className="ui-actions"><Computers pc={pc} show={show} plain t={t} /><Button kind="primary" onClick={() => show(null)}>{t("pcBack")}</Button></div>}
+      </main>
+    );
   }
   const { pages } = layout;
   const at = Math.min(page, pages.length - 1);
@@ -263,6 +285,7 @@ export function Phone() {
           <nav>{pages.map(({ id }, index) => <button key={id} type="button" aria-label={t("page", { number: index + 1 })} aria-current={index === at ? "page" : undefined} onClick={() => turn(index)} />)}</nav>
         )}
         <span className="tools">
+          <Computers pc={pc} show={show} t={t} />
           <button type="button" className="bell" data-some={notices?.length ? "" : undefined} aria-label={`${t("notices")} ${notices?.length ?? ""}`} onClick={all}><Bell size={21} aria-hidden="true" />{notices && notices.length > 0 && <b>{notices.length}</b>}</button>
           <IconButton name={t("here")} icon={Settings2} onClick={here.open} />
         </span>

@@ -15,6 +15,7 @@ use winreg::enums::HKEY_CURRENT_USER;
 const UNINSTALL: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
 pub const NOAH: &str = "noah";
 const DECK: &str = "deck";
+pub const CAST: &str = "cast";
 
 /// As NOAH's catalog has them: the id, the name in Windows' list of programs, and the file.
 const KNOWN: [(&str, &str, &str); 10] = [
@@ -24,11 +25,14 @@ const KNOWN: [(&str, &str, &str); 10] = [
     (DECK, "NOAH Deck", "noah-deck.exe"),
     ("keeptang", "KeepTang", "keeptang.exe"),
     ("microphone", "NOAH Microphone", "noah-microphone.exe"),
-    ("cast", "CastNoah", "castnoah.exe"),
+    (CAST, "CastNoah", "castnoah.exe"),
     ("killterminal", "NOAH KillTerminal", "noah-killterminal.exe"),
     ("calendar", "NOAH Calendar", "noah-calendar.exe"),
     ("battery", "NOAH Battery", "noah-battery.exe"),
 ];
+
+/// Cast is older than the word that the others share.
+const CAST_HIDDEN: &str = "--quiet";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Program {
@@ -49,6 +53,10 @@ fn file(id: &str) -> Option<PathBuf> {
     let folder: String = entry.ok()?.get_value("InstallLocation").ok()?;
     let file = Path::new(folder.trim().trim_matches('"')).join(exe);
     file.is_file().then_some(file)
+}
+
+pub fn is_installed(id: &str) -> bool {
+    file(id).is_some()
 }
 
 /// The files of the programs that run now and have one of our names, in small letters.
@@ -116,7 +124,11 @@ pub fn open(id: &str, hidden: bool) -> Result<(), Trouble> {
         command.current_dir(home);
     }
     if hidden {
-        command.arg(noah_kit::HIDDEN_ARG);
+        command.arg(if id == CAST {
+            CAST_HIDDEN
+        } else {
+            noah_kit::HIDDEN_ARG
+        });
     }
     (command
         .stdin(Stdio::null())

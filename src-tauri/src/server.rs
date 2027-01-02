@@ -4,21 +4,26 @@
 use crate::deck::Deck;
 use crate::hands::{Act, Done, Failure};
 use crate::live::{address, own_mics, own_speakers};
+use crate::pcs::{Guest, Question, read_id};
+use crate::programs::CAST;
 use crate::settings::{Action, MOST_SCREENS, OWN, Power, Screen, Show};
 use crate::sound;
 use crate::video::{Shot, Standing, Video, Wish};
-use axum::extract::{DefaultBodyLimit, Path, Query, Request, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
+use axum::body::Bytes;
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Query, Request, State};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, Sse};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
-use axum::{Json, Router};
+use axum::routing::{any, get, post};
+use axum::{Extension, Json, Router};
+use castnoah_share::wire::{Id, Rights};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::net::SocketAddrV4;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::watch;
@@ -32,6 +37,19 @@ const PAGE_RULES: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; 
 pub enum Way {
     Usb,
     Wifi,
+    /// From the Deck of another PC, which Cast leads here.
+    Pc,
+}
+
+/// Who asks.
+#[derive(Clone)]
+enum Who {
+    /// Whatever is plugged into this PC, and this PC.
+    Cable,
+    /// A device with this pass, if it has any.
+    Paired(Option<String>),
+    /// The panels of another PC.
+    Pc(Id),
 }
 
 #[derive(Clone)]
@@ -39,6 +57,26 @@ struct Door {
     deck: Arc<Deck>,
     way: Way,
     port: u16,
+}
+
+impl Door {
+    /// Whether it may use the panel now. This is asked again for as long as it listens.
+    fn admits(&self, who: &Who) -> Result<(), (StatusCode, &'static str)> {
+        match who {
+            Who::Cable => Ok(()),
+            // A connection from before Wi-Fi was turned off may still be open.
+            Who::Paired(_) if !self.deck.settings().wifi => Err((StatusCode::FORBIDDEN, "off")),
+            Who::Paired(Some(pass)) if self.deck.knows(pass) => Ok(()),
+            Who::Paired(_) => Err((StatusCode::UNAUTHORIZED, "unpaired")),
+            Who::Pc(id) if self.rights(*id).deck => Ok(()),
+            Who::Pc(_) => Err((StatusCode::FORBIDDEN, "pcNotAllowed")),
+        }
+    }
+
+    /// What the user lets another PC do with this one, as Cast has it.
+    fn rights(&self, id: Id) -> Rights {
+        self.deck.pcs.allowed(id)
+    }
 }
 
 /// Whether the browser meant this server. A web page elsewhere can send requests here, but not with our
@@ -53,6 +91,7 @@ fn is_ours(way: Way, port: u16, headers: &HeaderMap) -> bool {
         Way::Wifi => host
             .parse::<SocketAddrV4>()
             .is_ok_and(|address| address.port() == port),
+        Way::Pc => false,
     };
     let origin_is_ours = match headers.get(header::ORIGIN) {
         None => true,
@@ -72,24 +111,33 @@ fn refuse(status: StatusCode, error: &str) -> Response {
     (status, Json(json!({ "error": error }))).into_response()
 }
 
-async fn guard(State(door): State<Door>, request: Request, next: Next) -> Response {
+async fn guard(State(door): State<Door>, mut request: Request, next: Next) -> Response {
     let headers = request.headers();
     let path = request.uri().path();
-    let is_api = path.starts_with("/api/");
-    if !is_ours(door.way, door.port, headers)
+    let is_api = path.starts_with("/api/") || path.starts_with("/pc/");
+    // No browser comes from another PC, only the Deck there, and Cast knows that it has the key.
+    if (door.way != Way::Pc && !is_ours(door.way, door.port, headers))
         // A header of our own cannot be sent from another web page without asking first.
         || (is_api && request.method() != "GET" && !headers.contains_key("x-deck"))
     {
         return refuse(StatusCode::FORBIDDEN, "forbidden");
     }
-    // A connection from before Wi-Fi was turned off may still be open.
-    if door.way == Way::Wifi && !door.deck.settings().wifi {
-        return refuse(StatusCode::FORBIDDEN, "off");
+    let who = match door.way {
+        Way::Usb => Who::Cable,
+        Way::Wifi => Who::Paired(pass(headers).map(String::from)),
+        Way::Pc => match request.extensions().get() {
+            Some(ConnectInfo(Guest(id))) => Who::Pc(*id),
+            None => return refuse(StatusCode::FORBIDDEN, "forbidden"),
+        },
+    };
+    if let Err((status, why)) = door.admits(&who) {
+        // The page itself, and the way to get a pass.
+        let open = status == StatusCode::UNAUTHORIZED && (!is_api || path == "/api/pair");
+        if !open {
+            return refuse(status, why);
+        }
     }
-    let open = door.way == Way::Usb || !is_api || path == "/api/pair";
-    if !open && !pass(headers).is_some_and(|pass| door.deck.knows(pass)) {
-        return refuse(StatusCode::UNAUTHORIZED, "unpaired");
-    }
+    request.extensions_mut().insert(who);
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
     headers
@@ -187,18 +235,14 @@ fn own(deck: &Deck, action: &Action) -> Value {
 const BEAT: Duration = Duration::from_secs(2);
 
 /// Tells a phone what changes, for as long as it listens and may.
-async fn live(State(door): State<Door>, headers: HeaderMap) -> Response {
-    let pass = pass(&headers).unwrap_or_default().to_string();
+async fn live(State(door): State<Door>, Extension(who): Extension<Who>) -> Response {
     let follow = door.deck.live.follow();
-    let start = (door, follow, pass, HashMap::<&str, Value>::new(), true);
+    let start = (door, follow, who, HashMap::<&str, Value>::new(), true);
     let events =
-        futures_util::stream::unfold(start, |(door, mut now, pass, mut sent, first)| async move {
+        futures_util::stream::unfold(start, |(door, mut now, who, mut sent, first)| async move {
             // The first look may be an old one; what is new follows at once.
             let changed = first || tokio::time::timeout(BEAT, now.changed()).await.is_ok();
-            let may = door.way == Way::Usb || (door.deck.settings().wifi && door.deck.knows(&pass));
-            if !may {
-                return None;
-            }
+            door.admits(&who).ok()?;
             let mut parts = serde_json::Map::new();
             if changed {
                 for (name, value) in now.borrow_and_update().parts() {
@@ -209,7 +253,7 @@ async fn live(State(door): State<Door>, headers: HeaderMap) -> Response {
                 }
             }
             let event = Event::default().data(Value::Object(parts).to_string());
-            Some((Ok::<_, Infallible>(event), (door, now, pass, sent, false)))
+            Some((Ok::<_, Infallible>(event), (door, now, who, sent, false)))
         });
     Sse::new(events).into_response()
 }
@@ -267,7 +311,17 @@ async fn next(shots: &mut watch::Receiver<Shot>, after: u64, ahead: u8) -> Optio
 
 /// The next picture of the video, as soon as there is one. A phone asks for the next when it has this one, so they
 /// never pile up on the way.
-async fn video(State(door): State<Door>, Query(look): Query<Look>) -> Response {
+async fn video(
+    State(door): State<Door>,
+    Extension(who): Extension<Who>,
+    Query(look): Query<Look>,
+) -> Response {
+    // The pictures are of its screen, which Cast lets others see or not.
+    if let Who::Pc(id) = who
+        && !door.rights(id).see
+    {
+        return refuse(StatusCode::FORBIDDEN, "pcNotSeen");
+    }
     let settings = door.deck.settings();
     let mut tiles = settings.pages.iter().flat_map(|page| &page.tiles);
     if !tiles.any(|tile| tile.show == Show::Video) {
@@ -582,6 +636,88 @@ async fn pair(State(door): State<Door>, Json(Pair { code, name }): Json<Pair>) -
     }
 }
 
+/// The other PCs that a panel can show the Deck of.
+async fn pcs(State(door): State<Door>) -> Response {
+    let view = |deck: &Deck| {
+        let is_installed = || deck.hands.programs().iter().any(|one| one.id == CAST);
+        deck.pcs.view(is_installed)
+    };
+    match blocking(&door.deck, view).await {
+        Some(view) => Json(view).into_response(),
+        None => refuse(StatusCode::INTERNAL_SERVER_ERROR, "refused"),
+    }
+}
+
+/// What is told of the answer of another PC. It shall not set a pass here.
+const TOLD: [HeaderName; 4] = [
+    header::CONTENT_TYPE,
+    header::CACHE_CONTROL,
+    HeaderName::from_static("x-number"),
+    HeaderName::from_static("x-standing"),
+];
+
+/// Data and pictures are passed on, and nothing that a browser would run or show as a page.
+fn is_plain(kind: &HeaderValue) -> bool {
+    let kind = kind.to_str().unwrap_or_default();
+    let kind = kind.split(';').next().unwrap_or_default().trim();
+    matches!(
+        kind,
+        "application/json"
+            | "text/event-stream"
+            | "image/jpeg"
+            | "image/png"
+            | "image/webp"
+            | "image/gif"
+            | "image/bmp"
+    )
+}
+
+/// Asks the Deck of another PC instead of this one.
+async fn elsewhere(
+    State(door): State<Door>,
+    Path((id, _)): Path<(String, String)>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let whole = uri.path_and_query().map_or("", |path| path.as_str());
+    let path = whole.strip_prefix(&format!("/pc/{id}"));
+    let path = path.filter(|path| path.starts_with("/api/"));
+    let (Some(id), Some(path)) = (read_id(&id), path) else {
+        return refuse(StatusCode::NOT_FOUND, "gone");
+    };
+    let question = Question {
+        method,
+        path: path.into(),
+        headers,
+        body,
+    };
+    let mut answer = match door.deck.pcs.ask(id, question).await {
+        Ok(answer) => answer,
+        Err(why) => return refuse(StatusCode::BAD_GATEWAY, why.word()),
+    };
+    let mut told = HeaderMap::new();
+    for name in TOLD {
+        if let Some(value) = answer.headers().get(&name)
+            && (name != header::CONTENT_TYPE || is_plain(value))
+        {
+            told.insert(name, value.clone());
+        }
+    }
+    *answer.headers_mut() = told;
+    answer.into_response()
+}
+
+/// Lets in the Decks of other PCs, as far as the user lets them do so in Cast, whose folder this is. It listens to
+/// nothing itself: Cast hands over those who come.
+pub async fn serve_pcs(deck: Arc<Deck>, cast: PathBuf) {
+    let callers = deck.pcs.follow(cast);
+    let router = router(deck, Way::Pc, 0);
+    let service = router.into_make_service_with_connect_info::<Guest>();
+    let _ = axum::serve(callers, service).await;
+}
+
 pub fn router(deck: Arc<Deck>, way: Way, port: u16) -> Router {
     let mut router = Router::new()
         .route("/api/layout", get(layout))
@@ -604,9 +740,15 @@ pub fn router(deck: Arc<Deck>, way: Way, port: u16) -> Router {
     if way == Way::Wifi {
         router = router.route("/api/pair", post(pair));
     }
+    // Another PC gets what is here, not the page, nor what lies behind this one.
+    if way != Way::Pc {
+        router = router
+            .route("/api/pcs", get(pcs))
+            .route("/pc/{id}/{*path}", any(elsewhere))
+            .fallback(get(file));
+    }
     let door = Door { deck, way, port };
     router
-        .fallback(get(file))
         .layer(DefaultBodyLimit::max(2048))
         .layer(middleware::from_fn_with_state(door.clone(), guard))
         .with_state(door)
@@ -619,11 +761,19 @@ mod tests {
     use crate::lock;
     use crate::noah::Noah;
     use crate::notices::Notice;
+    use crate::pcs::{Pcs, callers};
     use crate::programs::Program;
     use crate::sound::{Device, Devices, Loud, Shape, Sound};
+    use castnoah_share::door::{self, Door as CastDoor, House};
+    use castnoah_share::key::Key;
+    use castnoah_share::mesh::{Event as Seen, Mesh, Options};
+    use castnoah_share::visit::{self, Within};
+    use castnoah_share::wire::{Around, Closed, Near, Place};
     use noah_kit::windows_open::Window;
     use reqwest::{Client, Method, RequestBuilder};
+    use std::net::Ipv4Addr;
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[derive(Clone, Default)]
     struct Fake(Arc<Mutex<Vec<String>>>);
@@ -750,6 +900,10 @@ mod tests {
     impl Test {
         /// A server on this PC only, that behaves as if it were reached this way.
         async fn new(way: Way) -> Self {
+            Self::with(way, Pcs::new(|_| Err(Closed::Away))).await
+        }
+
+        async fn with(way: Way, pcs: Pcs) -> Self {
             let dir = tempfile::tempdir().unwrap();
             let did = Fake::default();
             let files = |path: &str| {
@@ -757,7 +911,9 @@ mod tests {
                     .then(|| (path.as_bytes().to_vec(), "text/html".to_string()))
             };
             let file = dir.path().join("settings.json");
-            let deck = Arc::new(Deck::new(file, did.clone(), Noah::new(None), files));
+            let mut deck = Deck::new(file, did.clone(), Noah::new(None), files);
+            deck.pcs = Arc::new(pcs);
+            let deck = Arc::new(deck);
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let port = listener.local_addr().unwrap().port();
             let router = router(deck.clone(), way, port);
@@ -1229,5 +1385,335 @@ mod tests {
                 .unwrap()
                 .contains("immutable")
         );
+    }
+
+    const HERE: Id = Id([1; 16]);
+    const THERE: Id = Id([2; 16]);
+
+    fn around(id: Id, lets: Option<Rights>, allowed: Rights) -> Option<Around> {
+        let near = Near {
+            id,
+            name: "Other".into(),
+            address: String::new(),
+            lets,
+            allowed,
+        };
+        Some(Around {
+            on: true,
+            has_key: true,
+            stuck: false,
+            near: vec![near],
+        })
+    }
+
+    /// Two PCs that Cast has connected, and how often the way from one to the other was opened.
+    async fn two(way: Way) -> (Test, Test, Arc<AtomicUsize>) {
+        let (send, callers) = callers();
+        let opened = Arc::new(AtomicUsize::new(0));
+        let count = opened.clone();
+        let here = Pcs::new(move |id| {
+            if id != THERE {
+                return Err(Closed::NobodyHome);
+            }
+            count.fetch_add(1, Ordering::Relaxed);
+            let (one, two) = visit::pair().unwrap();
+            send.send((two, Guest(HERE))).unwrap();
+            Ok(one)
+        });
+        let here = Test::with(way, here).await;
+        let there = Test::new(Way::Usb).await;
+        let service = router(there.deck.clone(), Way::Pc, 0);
+        let service = service.into_make_service_with_connect_info::<Guest>();
+        tokio::spawn(async move { axum::serve(callers, service).await });
+        let deck = Rights::of(16);
+        here.deck.pcs.tell(around(THERE, Some(deck), Rights::NONE));
+        there.deck.pcs.tell(around(HERE, None, deck));
+        (here, there, opened)
+    }
+
+    fn far(path: &str) -> String {
+        format!("/pc/{}{path}", "02".repeat(16))
+    }
+
+    async fn why(request: RequestBuilder) -> (u16, String) {
+        let answer = request.send().await.unwrap();
+        let status = answer.status().as_u16();
+        let said: Value = answer.json().await.unwrap();
+        (status, said["error"].as_str().unwrap().into())
+    }
+
+    #[tokio::test]
+    async fn the_deck_of_another_pc_is_used_through_this_one() {
+        let (here, there, opened) = two(Way::Usb).await;
+        let press = || json!({ "id": "play" });
+        assert_eq!(status(here.post(&far("/api/press"), press())).await, 204);
+        assert_eq!(lock(&there.did.0).len(), 1);
+        assert!(lock(&here.did.0).is_empty());
+        there
+            .deck
+            .change(|settings| settings.pages.truncate(1))
+            .unwrap();
+        let pages = async |path: &str| {
+            let answer = here.ask(Method::GET, path).send().await.unwrap();
+            assert_eq!(answer.headers()["content-type"], "application/json");
+            let said: Value = answer.json().await.unwrap();
+            said["pages"].clone()
+        };
+        let (own, other) = (pages("/api/layout").await, pages(&far("/api/layout")).await);
+        assert_eq!(other.as_array().unwrap().len(), 1);
+        assert_eq!(own, json!(pages("/api/layout").await));
+        tokio::spawn(crate::live::run(there.deck.clone()));
+        let mut live = here
+            .ask(Method::GET, &far("/api/live"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(live.headers()["content-type"], "text/event-stream");
+        let now = json!(there.deck.revision());
+        // The first may still be from before this PC was looked at.
+        let heard = [
+            hear(&mut live, "revision").await,
+            hear(&mut live, "revision").await,
+        ];
+        assert_eq!(heard[1], now);
+        // One connection carries all of it.
+        assert_eq!(opened.load(Ordering::Relaxed), 1);
+
+        // The same care is taken as with this PC's own buttons.
+        let unsaid = here.ask(Method::POST, &far("/api/press")).json(&press());
+        assert_eq!(status(unsaid).await, 403);
+        // Neither its page nor what lies behind it.
+        for path in [
+            "/",
+            "/deck.html",
+            "/api/pcs",
+            "/api/pair",
+            &far("/api/layout"),
+        ] {
+            assert_eq!(
+                status(here.ask(Method::GET, &far(path))).await,
+                404,
+                "{path}"
+            );
+        }
+        let odd = here.ask(Method::GET, "/pc/2/api/layout");
+        assert_eq!(status(odd).await, 404);
+    }
+
+    #[tokio::test]
+    async fn a_pc_that_may_no_more_hears_no_more() {
+        let (here, there, _) = two(Way::Usb).await;
+        let layout = || here.ask(Method::GET, &far("/api/layout"));
+        assert_eq!(status(layout()).await, 200);
+        let mut live = here
+            .ask(Method::GET, &far("/api/live"))
+            .send()
+            .await
+            .unwrap();
+        assert!(live.chunk().await.unwrap().is_some());
+        there.deck.pcs.tell(around(HERE, None, Rights::of(15)));
+        // Cast here has not heard of it yet, and the one there refuses all the same.
+        let refused = (403, "pcNotAllowed".to_string());
+        assert_eq!(why(layout()).await, refused);
+        let end = async { while let Ok(Some(_)) = live.chunk().await {} };
+        tokio::time::timeout(BEAT * 2, end).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_screen_of_another_pc_is_only_seen_where_it_may_be() {
+        let (here, there, _) = two(Way::Usb).await;
+        lay(
+            &there,
+            json!([{ "id": "a", "kind": "video", "w": 3, "h": 2 }]),
+        );
+        let ask = || here.ask(Method::GET, &far("/api/video?w=320&h=200&window=0"));
+        assert_eq!(why(ask()).await, (403, "pcNotSeen".into()));
+        there.deck.pcs.tell(around(HERE, None, Rights::of(17)));
+        assert_eq!(why(ask()).await, (404, "videoNone".into()));
+    }
+
+    #[tokio::test]
+    async fn a_panel_hears_why_another_pc_cannot_be_reached() {
+        let (here, _there, _) = two(Way::Usb).await;
+        let layout = || here.ask(Method::GET, &far("/api/layout"));
+        let tell = |around| here.deck.pcs.tell(around);
+        let bad = |why: &str| (502, why.to_string());
+        tell(None);
+        assert_eq!(why(layout()).await, bad("castClosed"));
+        tell(Some(Around::default()));
+        assert_eq!(why(layout()).await, bad("castOff"));
+        tell(around(HERE, None, Rights::NONE));
+        assert_eq!(why(layout()).await, bad("pcAway"));
+        tell(around(THERE, None, Rights::NONE));
+        assert_eq!(why(layout()).await, bad("pcNotAllowed"));
+        tell(around(HERE, Some(Rights::of(16)), Rights::NONE));
+        let other = format!("/pc/{}/api/layout", "01".repeat(16));
+        assert_eq!(why(here.ask(Method::GET, &other)).await, bad("pcNoDeck"));
+    }
+
+    #[tokio::test]
+    async fn a_lost_connection_is_made_anew() {
+        let (here, _there, opened) = two(Way::Usb).await;
+        let line = Arc::new(Mutex::new(None));
+        let (kept, count) = (line.clone(), opened.clone());
+        let (send, callers) = callers();
+        let other = Test::new(Way::Usb).await;
+        other.deck.pcs.tell(around(HERE, None, Rights::of(16)));
+        let service = router(other.deck.clone(), Way::Pc, 0);
+        let service = service.into_make_service_with_connect_info::<Guest>();
+        tokio::spawn(async move { axum::serve(callers, service).await });
+        let pcs = Pcs::new(move |_| {
+            count.fetch_add(1, Ordering::Relaxed);
+            let (one, two) = visit::pair().unwrap();
+            *lock(&kept) = Some(two.try_clone().unwrap());
+            send.send((two, Guest(HERE))).unwrap();
+            Ok(one)
+        });
+        drop(here);
+        let here = Test::with(Way::Usb, pcs).await;
+        here.deck
+            .pcs
+            .tell(around(THERE, Some(Rights::of(16)), Rights::NONE));
+        let layout = || status(here.ask(Method::GET, &far("/api/layout")));
+        assert_eq!(layout().await, 200);
+        let line = lock(&line).take().unwrap();
+        line.shutdown(std::net::Shutdown::Both).unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(layout().await, 200);
+        assert_eq!(opened.load(Ordering::Relaxed), 2);
+    }
+
+    #[tokio::test]
+    async fn over_wifi_other_pcs_are_for_paired_devices_too() {
+        let (here, _there, _) = two(Way::Wifi).await;
+        here.deck.change(|settings| settings.wifi = true).unwrap();
+        for path in ["/api/pcs", &far("/api/layout")] {
+            assert_eq!(status(here.ask(Method::GET, path)).await, 401, "{path}");
+        }
+        let code = here.deck.new_code().unwrap();
+        let pass = here.deck.pair(&code, "Tablet").unwrap().unwrap();
+        for path in ["/api/pcs", &far("/api/layout")] {
+            let ask = here.ask(Method::GET, path);
+            let ask = ask.header("cookie", format!("deck={pass}"));
+            assert_eq!(status(ask).await, 200, "{path}");
+        }
+    }
+
+    /// What Cast does for Deck, without a mouse or a screen.
+    struct Cast {
+        mesh: Mutex<Option<Mesh>>,
+        door: Mutex<Option<CastDoor>>,
+    }
+
+    struct Home(Arc<Cast>);
+
+    impl House for Home {
+        fn around(&self) -> Around {
+            let linked = lock(&self.0.mesh).as_ref().map(Mesh::linked);
+            let near = linked.unwrap_or_default().into_iter().map(|pc| Near {
+                id: pc.id,
+                name: pc.name,
+                address: pc.address.to_string(),
+                lets: Some(Rights::of(16)),
+                allowed: Rights::of(16),
+            });
+            Around {
+                on: true,
+                has_key: true,
+                stuck: false,
+                near: near.collect(),
+            }
+        }
+        fn enter(&self, id: Id, to: Place) -> Result<Within, Closed> {
+            let mesh = lock(&self.0.mesh);
+            mesh.as_ref().ok_or(Closed::Away)?.enter(id, to)
+        }
+    }
+
+    /// Calls the other one at `port`, and returns where it listens itself.
+    fn cast(
+        me: Id,
+        name: &str,
+        key: &Key,
+        port: Option<u16>,
+        folder: &std::path::Path,
+    ) -> (Arc<Cast>, u16) {
+        let cast = Arc::new(Cast {
+            mesh: Mutex::default(),
+            door: Mutex::default(),
+        });
+        *lock(&cast.door) = Some(CastDoor::open(folder, Home(cast.clone())).unwrap());
+        let options = Options {
+            at: Ipv4Addr::LOCALHOST,
+            port: 0,
+            calls: false,
+            addresses: port
+                .iter()
+                .map(|port| format!("127.0.0.1:{port}"))
+                .collect(),
+        };
+        let seen = cast.clone();
+        let mesh = Mesh::start(me, name.into(), key.clone(), options, move |event| {
+            let door = lock(&seen.door);
+            match (event, &*door) {
+                (Seen::Visited(visitor), Some(door)) => door.receive(visitor, "other"),
+                (_, Some(door)) => door.changed(),
+                _ => {}
+            }
+        });
+        let mesh = mesh.unwrap();
+        let port = mesh.port();
+        *lock(&cast.mesh) = Some(mesh);
+        (cast, port)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn two_decks_meet_through_cast() {
+        let folders = [(); 2].map(|()| tempfile::tempdir().unwrap());
+        let [here, there] = [0, 1].map(|at| {
+            let folder = folders[at].path().to_path_buf();
+            Pcs::new(move |id| door::visit(&folder, id, Place::Deck))
+        });
+        let (here, there) = (
+            Test::with(Way::Usb, here).await,
+            Test::with(Way::Usb, there).await,
+        );
+        for (test, folder) in [&here, &there].into_iter().zip(&folders) {
+            tokio::spawn(serve_pcs(test.deck.clone(), folder.path().to_path_buf()));
+        }
+        let key = Key::random().unwrap();
+        let (other, port) = cast(THERE, "ACER", &key, None, folders[1].path());
+        let (_own, _) = cast(HERE, "DESK", &key, Some(port), folders[0].path());
+
+        let layout = || here.ask(Method::GET, &far("/api/layout"));
+        let answers = async |with: u16| {
+            for _ in 0..100 {
+                if status(layout()).await == with {
+                    return true;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            false
+        };
+        assert!(answers(200).await);
+        let view = here.ask(Method::GET, "/api/pcs").send().await.unwrap();
+        let view: Value = view.json().await.unwrap();
+        assert_eq!(view["cast"], "on");
+        assert_eq!(
+            view["pcs"],
+            json!([{ "id": "02".repeat(16), "name": "ACER", "open": true }])
+        );
+        let press = here.post(&far("/api/press"), json!({ "id": "play" }));
+        assert_eq!(status(press).await, 204);
+        assert_eq!(lock(&there.did.0).len(), 1);
+        assert!(lock(&here.did.0).is_empty());
+
+        // The other PC goes away.
+        let gone = lock(&other.mesh).take();
+        tokio::task::spawn_blocking(move || drop(gone))
+            .await
+            .unwrap();
+        assert!(answers(502).await);
+        assert_eq!(why(layout()).await, (502, "pcAway".into()));
     }
 }

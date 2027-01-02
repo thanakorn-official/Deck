@@ -1,5 +1,5 @@
 /** Keeps listening to the PC, which sends what changes and a sign of life in between. */
-import { api, type State } from "./api";
+import { api, listen, read, type State } from "./api";
 
 /** The PC lets itself be heard every two seconds. */
 const QUIET = 6000;
@@ -20,13 +20,13 @@ export function connect(hear: (part: Partial<State>) => void, lose: (error: unkn
   const open = () => {
     if (over || document.hidden) return;
     close();
-    const mine = new EventSource("/api/live");
+    const { source: mine, from } = listen();
     source = mine;
     const lost = () => { if (source === mine) { close(); void ask(); } };
     mine.onmessage = (event: MessageEvent<string>) => {
       wait(QUIET, lost);
       pause = AGAIN;
-      hear(JSON.parse(event.data) as Partial<State>);
+      hear(read<Partial<State>>(event.data, from));
     };
     mine.onerror = lost;
     wait(QUIET, lost);

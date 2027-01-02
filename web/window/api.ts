@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Device, Gadget, PageOf, Plan, Program, Sounders, TileOf } from "../choice";
 import type { Box, Room, Swipe } from "../tile";
+import type { Pcs } from "../phone/api";
 import type { Language } from "../words";
 
 export type { Gadget };
@@ -38,6 +39,8 @@ export interface Overview extends Options {
   pairing: boolean;
   /** Windows lets programs read the notifications. */
   noticeAccess: boolean;
+  /** The other PCs whose Deck the panel can show. */
+  pcs: Pcs;
   version: string;
 }
 /** A program that Windows has in its Start menu. */

@@ -36,6 +36,21 @@ export interface State {
   windows: Open[] | null;
 }
 
+/** What a panel can choose from: this PC and those that Cast has connected. `closed` and `off` are about Cast. */
+export interface Pcs { cast: "missing" | "closed" | "off" | "on"; here: string; /** `open`: it lets this PC use its Deck. */ pcs: { id: string; name: string; open: boolean }[] }
+
+/** Why the Deck of another PC does not answer: see pcs.rs. */
+const FAR = ["castClosed", "castOff", "pcAway", "pcNotAllowed", "pcNoDeck"] as const;
+export type Far = (typeof FAR)[number];
+export const isFar = (reason: string): reason is Far => (FAR as readonly string[]).includes(reason);
+
+/** Where the Deck that is shown answers. That of another PC does so through this one. */
+let base = "";
+export const showDeckOf = (pc: string | null) => { base = pc ? `/pc/${pc}` : ""; };
+/** What came from there, with its pictures at the address where they are from here. */
+export const read = <Said,>(text: string, from = base): Said => JSON.parse(from ? text.replace(/"\/api\/(logo|art)\//g, `"${from}/api/$1/`) : text) as Said;
+export const listen = () => { const from = base; return { source: new EventSource(`${from}/api/live`), from }; };
+
 /** The server said no; `reason` is its word for why. */
 export class Refusal extends Error {
   constructor(readonly status: number, readonly reason: string, /** The window it is about. */ readonly about: string | null = null) { super(reason); }
@@ -46,11 +61,11 @@ const refusal = async (answer: Response) => {
   return new Refusal(answer.status, said.error ?? "refused", said.window ?? null);
 };
 
-async function ask(path: string, body?: object): Promise<Response> {
+async function ask(path: string, body?: object, from = base): Promise<Response> {
   // AbortSignal.timeout is too new for older iPads.
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), 6000);
-  const answer = await fetch(`/api/${path}`, {
+  const answer = await fetch(`${from}/api/${path}`, {
     signal: stop.signal,
     // The header keeps other web pages from pressing buttons: see server.rs.
     ...(body && { method: "POST", headers: { "Content-Type": "application/json", "X-Deck": "1" }, body: JSON.stringify(body) }),
@@ -63,7 +78,7 @@ async function ask(path: string, body?: object): Promise<Response> {
 export interface Shot { picture: Blob | null; number: number; standing: "fine" | "covered" | "still" }
 /** The next after the one with that number, or one so many `ahead` of it, no larger than this screen needs it. */
 async function video({ after, ahead, w, h, window, whole }: { after: number; ahead: number; w: number; h: number; window: string | null; whole: boolean }, signal: AbortSignal): Promise<Shot> {
-  const answer = await fetch(`/api/video?after=${after}&ahead=${ahead}&w=${w}&h=${h}&whole=${whole}${window ? `&window=${window}` : ""}`, { signal });
+  const answer = await fetch(`${base}/api/video?after=${after}&ahead=${ahead}&w=${w}&h=${h}&whole=${whole}${window ? `&window=${window}` : ""}`, { signal });
   if (!answer.ok) throw await refusal(answer);
   const standing = (answer.headers.get("X-Standing") ?? "fine") as Shot["standing"];
   return { picture: answer.status === 204 ? null : await answer.blob(), number: Number(answer.headers.get("X-Number")), standing };
@@ -76,8 +91,9 @@ export const nowThere = () => Date.now() + ahead;
 
 export const api = {
   layout: async () => {
-    const layout = (await (await ask("layout")).json()) as Layout;
-    ahead = layout.now - Date.now();
+    const from = base;
+    const layout = read<Layout>(await (await ask("layout")).text(), from);
+    if (from === base) ahead = layout.now - Date.now();
     return layout;
   },
   press: (id: string) => ask("press", { id }),
@@ -95,7 +111,10 @@ export const api = {
   notice: (id: number, act: "open" | "dismiss") => ask("notice", { id, act }),
   clear: (ids: number[]) => ask("clear", { ids }),
   screen: (id: string, room: Room) => ask("screen", { id, name: deviceName(navigator.userAgent, navigator.maxTouchPoints), ...room }),
-  pair: (code: string, name: string) => ask("pair", { code, name }),
+  // These are of the PC that this page came from, whichever it shows.
+  pair: (code: string, name: string) => ask("pair", { code, name }, ""),
+  pcs: async () => (await (await ask("pcs", undefined, "")).json()) as Pcs,
+  openCast: () => ask("open", { program: "cast", hidden: true }, ""),
 };
 
 /** What this device is called on the PC. Browsers no longer tell the model. */
