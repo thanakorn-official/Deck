@@ -324,7 +324,8 @@ function VideoFields({ t }: { t: T }) {
   const turn = (to: boolean) => { setAsking(true); void api.letBrowsersGoOn(to).then(setOn, () => {}).finally(() => setAsking(false)); };
   return (
     <>
-      {on !== null && <><Switch label={t("goOnBehind")} hint={t("goOnBehindHint")} on={on} disabled={asking} onChange={turn} /><Hint>{t("goOnAdmin")}</Hint></>}
+      {/* Needed no more: only who turned it on once sees it, to turn it off. */}
+      {on && <><Switch label={t("goOnBehind")} hint={t("goOnBehindHint")} on={on} disabled={asking} onChange={turn} /><Hint>{t("goOnAdmin")}</Hint></>}
       <Hint>{t("videoMinimized")}</Hint>
     </>
   );

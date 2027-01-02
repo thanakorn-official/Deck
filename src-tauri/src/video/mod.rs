@@ -2,6 +2,7 @@
 //! after the other, so that each gets as many as it can show and never an old one. The sound stays here.
 
 mod crop;
+mod curtain;
 mod find;
 mod grab;
 
@@ -9,6 +10,7 @@ use crate::deck::Deck;
 use crate::lock;
 use axum::body::Bytes;
 use crop::{ACROSS, Area, Finder};
+use curtain::Curtain;
 use grab::{Painter, Seen, Size, Watch};
 use jpeg_encoder::{ColorType, Encoder, SamplingFactor};
 use noah_kit::windows_open;
@@ -25,6 +27,9 @@ const PACE: Duration = Duration::from_millis(32);
 const IDLE: Duration = Duration::from_secs(3);
 /// How often the right window is looked for: it may be another one by now.
 const SEARCH: Duration = Duration::from_millis(500);
+/// A video that stood still for so long behind another window was not drawn: the browser has to be told again.
+const MISSED: Duration = Duration::from_millis(900);
+const TOLD: Duration = Duration::from_secs(3);
 /// How often a window is looked through for the video in it.
 const LOOK: Duration = Duration::from_millis(200);
 /// Something plays and the picture has stood still for so long.
@@ -285,6 +290,8 @@ fn run(deck: &Deck, which: &Wish, stream: &Stream) {
         std::thread::sleep(IDLE);
         return;
     };
+    let curtain = Curtain::open();
+    let mut told = Instant::now();
     let mut scene: Option<Scene> = None;
     // The size of the window that is about to be watched anew.
     let mut known: Option<SizeInt32> = None;
@@ -321,10 +328,20 @@ fn run(deck: &Deck, which: &Wish, stream: &Stream) {
             {
                 scene = Scene::new(&painter, window, title, known.take());
                 moved = Instant::now();
+                told = moved;
             }
             let plays = which.window.is_none() && source.is_some_and(|source| source.playing);
-            let standing = match plays && moved.elapsed() > STILL {
-                true if find::is_covered(&windows, at) => Standing::Covered,
+            let still = moved.elapsed();
+            let covered = still > MISSED && find::is_covered(&windows, at);
+            if covered
+                && told.elapsed() > TOLD.min(still)
+                && let Some(curtain) = &curtain
+            {
+                curtain.again();
+                told = Instant::now();
+            }
+            let standing = match plays && still > STILL {
+                true if covered => Standing::Covered,
                 true => Standing::Still,
                 false => Standing::Fine,
             };

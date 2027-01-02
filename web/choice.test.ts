@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { allFit, bands, batteries, called, limitKey, limitName, naming, shortly, stands, used, type Device, type Plan } from "./choice";
+import { allFit, bands, batteries, called, limitKey, limitName, naming, shortly, shortName, stands, used, type Device, type Plan } from "./choice";
 
 const limit = (usedPercent: number, minutes: number | null = 300, scope: string | null = null) => ({ usedPercent, minutes, scope, resetsAt: null });
 const claude: Plan = { id: "claude", name: "Claude Code", limits: [limit(20), limit(60, 10080)] };
@@ -18,6 +18,7 @@ test("a tile shows every plan until it is told which", () => {
   expect(rows(["codex"])).toEqual([["Codex", 5]]);
   expect(rows([limitKey(claude, claude.limits[0]!), "codex"])).toEqual([["5 hours", 20], ["Codex", 5]]);
   expect(rows(["gone"])).toEqual([]);
+  expect(shortName({ id: "copilot", name: "GitHub Copilot CLI", limits: [] })).toBe("Copilot");
 });
 
 test("batteries are this PC's own and those that Battery knows", () => {

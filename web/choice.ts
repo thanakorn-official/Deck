@@ -39,7 +39,8 @@ export function limitName({ scope, minutes }: Limit, language: Language): string
 
 /** How settings.rs keeps a limit; a plan alone is its id, and stands for its fullest limit. */
 export const limitKey = (plan: Plan, limit: Limit): string => `${plan.id}/${limit.scope ?? ""}:${limit.minutes ?? ""}`;
-export const shortName = (plan: Plan): string => plan.name.split(" ")[0] ?? plan.name;
+/** Claude Code is Claude, GitHub Copilot CLI is Copilot. */
+export const shortName = (plan: Plan): string => plan.name.replace(/^GitHub /, "").split(" ")[0] ?? plan.name;
 
 export interface Used { key: string; plan: Plan; name: string; percent: number }
 /** The rows of a tile, in the order NOAH lists the plans. Nothing chosen is every plan. */

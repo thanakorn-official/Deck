@@ -2245,7 +2245,7 @@ dependencies = [
 
 [[package]]
 name = "noah-deck"
-version = "2.11.0"
+version = "2.11.1"
 dependencies = [
  "axum",
  "futures-util",
