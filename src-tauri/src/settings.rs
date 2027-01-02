@@ -129,6 +129,8 @@ pub enum Show {
     Month,
     /// What plays on this PC.
     Media,
+    /// The picture of a video that plays in a window of this PC.
+    Video,
     /// How busy this PC is.
     System {
         #[serde(default = "busy")]

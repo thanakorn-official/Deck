@@ -6,7 +6,8 @@ use crate::hands::{Act, Done, Failure};
 use crate::live::{address, own_mics, own_speakers};
 use crate::settings::{Action, MOST_SCREENS, OWN, Power, Screen, Show};
 use crate::sound;
-use axum::extract::{DefaultBodyLimit, Path, Request, State};
+use crate::video::{Shot, Standing, Video, Wish};
+use axum::extract::{DefaultBodyLimit, Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, Sse};
@@ -20,11 +21,12 @@ use std::convert::Infallible;
 use std::net::SocketAddrV4;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tokio::sync::watch;
 
 const COOKIE: &str = "deck";
 /// 400 days, the longest that browsers keep one.
 const COOKIE_AGE: u32 = 34_560_000;
-const PAGE_RULES: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; frame-ancestors 'none'";
+const PAGE_RULES: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; frame-ancestors 'none'";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Way {
@@ -225,6 +227,83 @@ async fn art(State(door): State<Door>, Path(name): Path<String>) -> Response {
         .into_response()
 }
 
+#[derive(Deserialize)]
+struct Look {
+    /// The number of the picture that the phone has.
+    #[serde(default)]
+    after: u64,
+    /// So many of the next ones are on their way to it already, and it wants the one after them.
+    #[serde(default)]
+    ahead: u8,
+    w: u32,
+    h: u32,
+    window: Option<String>,
+    #[serde(default)]
+    whole: bool,
+}
+
+/// How long a phone waits for a new picture before it hears that there is none.
+const PATIENCE: Duration = Duration::from_millis(1500);
+
+/// Waits for the picture after the one with that number, or for one of those that follow it, or until there is none to
+/// wait for.
+async fn next(shots: &mut watch::Receiver<Shot>, after: u64, ahead: u8) -> Option<()> {
+    let is_there = |shot: &Shot, after: u64| {
+        let none = matches!(shot.standing, Standing::Nothing | Standing::Small);
+        none || (shot.number > after && !shot.jpeg.is_empty())
+    };
+    // A phone that has none yet counts from the first it can get.
+    let after = match after {
+        0 => {
+            let first = shots.wait_for(|shot| is_there(shot, 0)).await.ok()?;
+            first.number.saturating_sub(1)
+        }
+        after => after,
+    };
+    let after = after + u64::from(ahead.min(4));
+    shots.wait_for(|shot| is_there(shot, after)).await.ok()?;
+    Some(())
+}
+
+/// The next picture of the video, as soon as there is one. A phone asks for the next when it has this one, so they
+/// never pile up on the way.
+async fn video(State(door): State<Door>, Query(look): Query<Look>) -> Response {
+    let settings = door.deck.settings();
+    let mut tiles = settings.pages.iter().flat_map(|page| &page.tiles);
+    if !tiles.any(|tile| tile.show == Show::Video) {
+        return refuse(StatusCode::FORBIDDEN, "off");
+    }
+    let which = Wish {
+        window: look.window.filter(|window| !window.is_empty()),
+        whole: look.whole,
+    };
+    let Some(mut shots) = Video::follow(&door.deck, which, (look.w, look.h)) else {
+        return refuse(StatusCode::SERVICE_UNAVAILABLE, "refused");
+    };
+    let wait = next(&mut shots, look.after, look.ahead);
+    let new = matches!(tokio::time::timeout(PATIENCE, wait).await, Ok(Some(())));
+    let shot = shots.borrow().clone();
+    let standing = match shot.standing {
+        Standing::Nothing => return refuse(StatusCode::NOT_FOUND, "videoNone"),
+        Standing::Small => {
+            let about = json!({ "error": "videoSmall", "window": shot.window });
+            return (StatusCode::CONFLICT, Json(about)).into_response();
+        }
+        Standing::Covered => "covered",
+        Standing::Still => "still",
+        Standing::Fine => "fine",
+    };
+    if !new {
+        return (StatusCode::NO_CONTENT, [("x-standing", standing)]).into_response();
+    }
+    let about = [
+        ("content-type", "image/jpeg".to_string()),
+        ("x-number", shot.number.to_string()),
+        ("x-standing", standing.to_string()),
+    ];
+    (about, shot.jpeg).into_response()
+}
+
 /// What a program looks like. The name changes with the picture, so a phone keeps it.
 async fn logo(State(door): State<Door>, Path(name): Path<String>) -> Response {
     let Some(picture) = door.deck.logos.picture(&name) else {
@@ -365,7 +444,7 @@ async fn window(State(door): State<Door>, Json(Turn { id }): Json<Turn>) -> Resp
             // What a phone does not get to see it cannot touch either.
             let settings = deck.settings();
             let mut tiles = settings.pages.iter().flat_map(|page| &page.tiles);
-            match tiles.any(|tile| tile.show == Show::Windows) {
+            match tiles.any(|tile| matches!(tile.show, Show::Windows | Show::Video)) {
                 true => deck.hands.turn_to(&id),
                 false => Err(Failure::Refused),
             }
@@ -509,6 +588,7 @@ pub fn router(deck: Arc<Deck>, way: Way, port: u16) -> Router {
         .route("/api/live", get(live))
         .route("/api/art/{name}", get(art))
         .route("/api/logo/{name}", get(logo))
+        .route("/api/video", get(video))
         .route("/api/press", post(press))
         .route("/api/mic", post(mic))
         .route("/api/speakers", post(speakers))
@@ -765,6 +845,70 @@ mod tests {
             *lock(&test.did.0),
             ["mic one", "window 1a", "brightness 50"]
         );
+    }
+
+    #[tokio::test]
+    async fn a_video_is_only_seen_where_a_tile_shows_it() {
+        let test = Test::new(Way::Usb).await;
+        let ask = || test.ask(Method::GET, "/api/video?w=320&h=200&window=0");
+        lay(
+            &test,
+            json!([{ "id": "a", "kind": "media", "w": 3, "h": 1 }]),
+        );
+        assert_eq!(status(ask()).await, 403);
+        lay(
+            &test,
+            json!([{ "id": "a", "kind": "video", "w": 3, "h": 2 }]),
+        );
+        // There is no such window.
+        let answer = ask().send().await.unwrap();
+        assert_eq!(answer.status(), 404);
+        let said: Value = answer.json().await.unwrap();
+        assert_eq!(said, json!({ "error": "videoNone" }));
+        assert_eq!(status(test.ask(Method::GET, "/api/video")).await, 400);
+    }
+
+    #[tokio::test]
+    async fn pictures_that_are_asked_for_ahead_are_each_another() {
+        let (tell, shots) = watch::channel(Shot::default());
+        let show = |number, standing| {
+            let jpeg = vec![1].into();
+            let window = None;
+            tell.send_replace(Shot {
+                number,
+                jpeg,
+                standing,
+                window,
+            });
+        };
+        let asks = |after: u64| {
+            [0, 1, 2].map(|ahead| {
+                let mut shots = shots.clone();
+                tokio::spawn(async move {
+                    next(&mut shots, after, ahead).await;
+                    shots.borrow().number
+                })
+            })
+        };
+        let settle = || tokio::time::sleep(Duration::from_millis(30));
+        for after in [0, 7] {
+            let waiting = asks(after);
+            let mut got = vec![];
+            for number in 8..11 {
+                show(number, Standing::Fine);
+                settle().await;
+                got.push(waiting.iter().filter(|one| one.is_finished()).count());
+            }
+            assert_eq!(got, [1, 2, 3], "after {after}");
+            // As at the beginning of a stream.
+            tell.send_replace(Shot::default());
+            tell.send_modify(|shot| shot.standing = Standing::Fine);
+        }
+        // Nobody waits for one that cannot come.
+        let waiting = asks(10);
+        show(10, Standing::Small);
+        settle().await;
+        assert!(waiting.iter().all(|one| one.is_finished()));
     }
 
     #[tokio::test]

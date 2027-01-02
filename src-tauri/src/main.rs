@@ -4,6 +4,7 @@
 mod adb;
 mod batteries;
 mod brightness;
+mod browsers;
 mod deck;
 mod gpu;
 mod hands;
@@ -19,6 +20,7 @@ mod quiet;
 mod server;
 mod settings;
 mod sound;
+mod video;
 
 use adb::{Adb, App, UsbDevice};
 use deck::{CODE_AGE, Deck};
@@ -406,6 +408,19 @@ fn logo(deck: Known<'_>, path: String) -> Option<String> {
     Some(noah_kit::apps::address(&picture))
 }
 
+/// Whether browsers go on drawing a video behind other windows; none where no browser can.
+#[tauri::command(async)]
+fn browsers_go_on() -> Option<bool> {
+    browsers::go_on()
+}
+
+/// Windows asks the user first, who may say no. Returns how it is then.
+#[tauri::command(async)]
+fn let_browsers_go_on(on: bool) -> Option<bool> {
+    browsers::ask(on);
+    browsers::go_on()
+}
+
 /// Where Windows is told whether programs may read the notifications.
 #[tauri::command(async)]
 fn open_notice_settings() {
@@ -754,6 +769,9 @@ fn main() {
         quiet::release_here();
         return;
     }
+    if let Some(done) = browsers::set_here(std::env::args()) {
+        std::process::exit(i32::from(!done));
+    }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(
             |app, args, _| match together::order(&args) {
@@ -782,6 +800,8 @@ fn main() {
             apps,
             logo,
             open_notice_settings,
+            browsers_go_on,
+            let_browsers_go_on,
             choices,
             set_usb,
             open_on_device,

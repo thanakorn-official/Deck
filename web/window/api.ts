@@ -66,6 +66,9 @@ export const api = {
   apps: () => invoke<App[]>("apps"),
   /** The picture of a program as the address of a picture, or null without one. */
   logo: (path: string) => invoke<string | null>("logo", { path }),
+  /** Whether browsers go on drawing behind other windows; null where none can. Setting it has Windows ask the user. */
+  browsersGoOn: () => invoke<boolean | null>("browsers_go_on"),
+  letBrowsersGoOn: (on: boolean) => invoke<boolean | null>("let_browsers_go_on", { on }),
   openNoticeSettings: () => invoke<void>("open_notice_settings"),
   setUsb: (serial: string, on: boolean) => invoke<void>("set_usb", { serial, on }),
   openOnDevice: (serial: string, browser: boolean) => invoke<void>("open_on_device", { serial, browser }),

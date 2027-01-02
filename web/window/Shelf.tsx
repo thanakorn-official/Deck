@@ -11,7 +11,7 @@ import type { T } from "./i18n";
 import { alarm, fresh, GROUPS, READY, ready, type Group } from "./kinds";
 import { Look, useOwn } from "./Look";
 
-const SHOWS = ["clock", "month", "notices", "media", "system", "usage", "battery", "timer", "stopwatch", "note"] as const satisfies readonly Kind[];
+const SHOWS = ["clock", "month", "notices", "media", "video", "system", "usage", "battery", "timer", "stopwatch", "note"] as const satisfies readonly Kind[];
 const DOES = ["mic", "volume", "input", "output", "brightness", "windows", "programs", "button"] as const satisfies readonly Kind[];
 
 /** A cell of a phone held upright, and the room there is for a picture of a tile. */

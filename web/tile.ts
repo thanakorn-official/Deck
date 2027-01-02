@@ -1,5 +1,5 @@
 /** What a page is made of and where it goes, for the phone and the window alike: both must show the same grid. */
-export const KINDS = ["button", "mic", "volume", "output", "input", "brightness", "clock", "month", "media", "system", "battery", "usage", "timer", "stopwatch", "note", "notices", "programs", "windows"] as const;
+export const KINDS = ["button", "mic", "volume", "output", "input", "brightness", "clock", "month", "media", "video", "system", "battery", "usage", "timer", "stopwatch", "note", "notices", "programs", "windows"] as const;
 export type Kind = (typeof KINDS)[number];
 export type Swipe = "left" | "right" | "up" | "down";
 export interface Size { w: number; h: number }
@@ -26,6 +26,7 @@ export const SIZES: Record<Kind, readonly (readonly [number, number])[]> = {
   clock: [[3, 1], [2, 1]],
   month: [[3, 3], [2, 2]],
   media: [[3, 1], [2, 2]],
+  video: [[3, 2], [2, 1]],
   system: [[2, 1], [1, 1]],
   battery: [[2, 1], [1, 1]],
   usage: [[2, 2], [1, 1]],

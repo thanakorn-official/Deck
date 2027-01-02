@@ -149,7 +149,8 @@ fn look(deck: &Deck, meter: &mut Meter, slowly: bool, woken: bool) -> Now {
             now.devices = json!(deck.hands.devices());
         }
         now.notices = notices(deck, &settings);
-        now.windows = match shows(|show| matches!(show, Show::Windows)) {
+        // A video can be looked for in a window of the user's choice.
+        now.windows = match shows(|show| matches!(show, Show::Windows | Show::Video)) {
             true => windows(deck),
             false => Value::Null,
         };
@@ -173,7 +174,7 @@ fn look(deck: &Deck, meter: &mut Meter, slowly: bool, woken: bool) -> Now {
         if shows(|show| matches!(show, Show::Brightness)) {
             now.brightness = json!(deck.hands.brightness());
         }
-        if shows(|show| matches!(show, Show::Media)) {
+        if shows(|show| matches!(show, Show::Media | Show::Video)) {
             now.media = json!(deck.live.player.read());
         }
         now.usage = deck.noah.usage();

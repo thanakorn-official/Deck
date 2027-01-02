@@ -1,6 +1,6 @@
 /** What one widget shows and what a button does. What is only picked from a few is on the panel at once; a button is
     kept when "Save" is pressed, because half of one is of no use. */
-import { Actions, Button, Choice, Dialog, Field, Form, Hint, IconButton, Keys, Logo, Note, Page, Problem } from "@noah/ui";
+import { Actions, Button, Choice, Dialog, Field, Form, Hint, IconButton, Keys, Logo, Note, Page, Problem, Switch } from "@noah/ui";
 import { AppWindow, FolderOpen, Trash2, X } from "@noah/ui/signs";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { EVERY_BATTERY, limitKey, limitName, PARTS, shortly, THIS_PC, type Device, type Gadget, type Part, type Plan, type Program, type Sounders, type Way } from "../choice";
@@ -317,6 +317,19 @@ function AlarmFields({ at, t, pick }: { at: string; t: T; pick: Pick }) {
   );
 }
 
+function VideoFields({ t }: { t: T }) {
+  const [on, setOn] = useState<boolean | null>(null);
+  const [asking, setAsking] = useState(false);
+  useEffect(() => { void api.browsersGoOn().then(setOn, () => {}); }, []);
+  const turn = (to: boolean) => { setAsking(true); void api.letBrowsersGoOn(to).then(setOn, () => {}).finally(() => setAsking(false)); };
+  return (
+    <>
+      {on !== null && <><Switch label={t("goOnBehind")} hint={t("goOnBehindHint")} on={on} disabled={asking} onChange={turn} /><Hint>{t("goOnAdmin")}</Hint></>}
+      <Hint>{t("videoMinimized")}</Hint>
+    </>
+  );
+}
+
 function NoteFields({ text, t, pick }: { text: string; t: T; pick: Pick }) {
   const [now, setNow] = useState(text);
   const last = useRef({ now, text, pick });
@@ -405,6 +418,7 @@ export function Editor({ tile, saved, page, pages, language, t, leaving, notices
         {tile.kind === "mic" && <GadgetFields kind="mic" way="input" of={tile.of} t={t} pick={pick} />}
         {tile.kind === "volume" && <GadgetFields kind="volume" way="output" of={tile.of} t={t} pick={pick} />}
         {(tile.kind === "input" || tile.kind === "output") && <GadgetFields kind={tile.kind} way={tile.kind} of={tile.of} t={t} pick={pick} />}
+        {tile.kind === "video" && <VideoFields t={t} />}
         {tile.kind === "note" && <NoteFields text={tile.text} t={t} pick={pick} />}
         {more}
         <Actions><Button icon={Trash2} onClick={onRemove}>{t("remove")}</Button></Actions>

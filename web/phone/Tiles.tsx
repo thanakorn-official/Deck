@@ -21,6 +21,7 @@ import { MicKey, Sounding, Volume } from "./sound";
 import type { Common } from "./tile";
 import { Alarm, Clock, Month, Stopwatch, Timer } from "./time";
 import { resetText } from "./usage";
+import { Video } from "./video";
 import { Windows } from "./windows";
 import type { T } from "./words";
 
@@ -183,6 +184,7 @@ function Content({ tile, state, paged, all, asleep = false, w, h, ...common }: C
     case "clock": return <Clock language={common.language} programs={state.programs} t={common.t} run={common.run} {...size} />;
     case "month": return <Month language={common.language} t={common.t} {...size} />;
     case "media": return <Media media={state.media} {...size} {...common} />;
+    case "video": return <Video media={state.media} windows={state.windows} asleep={asleep} {...size} {...common} />;
     case "system": return <System parts={tile.parts} pc={state.pc} t={common.t} {...size} />;
     case "battery": return <Battery of={tile.of} own={state.pc?.battery ?? null} devices={state.batteries} {...size} {...common} />;
     case "usage": return <Usage of={tile.of} plans={state.usage} {...size} {...common} />;

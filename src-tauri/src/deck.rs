@@ -8,6 +8,7 @@ use crate::logos::Logos;
 use crate::noah::Noah;
 use crate::quiet::Quiet;
 use crate::settings::{Paired, Settings};
+use crate::video::Video;
 use noah_kit::files;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -40,6 +41,7 @@ pub struct Deck {
     pub live: Live,
     pub logos: Logos,
     pub quiet: Quiet,
+    pub video: Video,
 }
 
 /// Something nobody can guess.
@@ -77,6 +79,7 @@ impl Deck {
             files: Box::new(files),
             live: Live::default(),
             logos: Logos::default(),
+            video: Video::default(),
         }
     }
 

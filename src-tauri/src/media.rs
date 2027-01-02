@@ -63,6 +63,15 @@ impl Course {
     }
 }
 
+/// Which program plays what.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Source {
+    /// How Windows knows the program.
+    pub app: String,
+    pub title: String,
+    pub playing: bool,
+}
+
 pub struct Cover {
     pub name: String,
     pub bytes: Vec<u8>,
@@ -84,15 +93,30 @@ impl Player {
         self.now().ok()
     }
 
-    fn now(&self) -> Result<Media> {
-        let sessions = {
-            let mut kept = crate::lock(&self.sessions);
-            match &*kept {
-                Some(sessions) => sessions.clone(),
-                None => kept.insert(Sessions::RequestAsync()?.join()?).clone(),
-            }
+    /// None when nothing plays or waits to go on.
+    pub fn source(&self) -> Option<Source> {
+        let session = self.session().ok()?;
+        Some(Source {
+            app: session.SourceAppUserModelId().ok()?.to_string(),
+            title: (session.TryGetMediaPropertiesAsync().ok()?.join())
+                .and_then(|properties| properties.Title())
+                .map(|title| title.to_string())
+                .unwrap_or_default(),
+            playing: is_playing(&session).unwrap_or(false),
+        })
+    }
+
+    fn session(&self) -> Result<Session> {
+        let mut kept = crate::lock(&self.sessions);
+        let sessions = match &*kept {
+            Some(sessions) => sessions,
+            None => kept.insert(Sessions::RequestAsync()?.join()?),
         };
-        let session = sessions.GetCurrentSession()?;
+        sessions.GetCurrentSession()
+    }
+
+    fn now(&self) -> Result<Media> {
+        let session = self.session()?;
         let properties = session.TryGetMediaPropertiesAsync()?.join()?;
         let title = properties.Title()?.to_string();
         let artist = properties.Artist()?.to_string();
@@ -109,7 +133,7 @@ impl Player {
             });
         }
         let has = crate::lock(&self.cover).is_some();
-        let playing = session.GetPlaybackInfo()?.PlaybackStatus()? == Status::Playing;
+        let playing = is_playing(&session)?;
         // Not every program says it.
         let course = course(&session, playing).ok().flatten();
         Ok(Media {
@@ -137,6 +161,10 @@ impl Player {
         let cover = cover.as_ref().filter(|cover| cover.name == name)?;
         Some((cover.bytes.clone(), cover.kind.clone()))
     }
+}
+
+fn is_playing(session: &Session) -> Result<bool> {
+    Ok(session.GetPlaybackInfo()?.PlaybackStatus()? == Status::Playing)
 }
 
 fn course(session: &Session, playing: bool) -> Result<Option<Course>> {

@@ -38,8 +38,13 @@ export interface State {
 
 /** The server said no; `reason` is its word for why. */
 export class Refusal extends Error {
-  constructor(readonly status: number, readonly reason: string) { super(reason); }
+  constructor(readonly status: number, readonly reason: string, /** The window it is about. */ readonly about: string | null = null) { super(reason); }
 }
+
+const refusal = async (answer: Response) => {
+  const said = (await answer.json().catch(() => ({}))) as { error?: string; window?: string };
+  return new Refusal(answer.status, said.error ?? "refused", said.window ?? null);
+};
 
 async function ask(path: string, body?: object): Promise<Response> {
   // AbortSignal.timeout is too new for older iPads.
@@ -51,8 +56,17 @@ async function ask(path: string, body?: object): Promise<Response> {
     ...(body && { method: "POST", headers: { "Content-Type": "application/json", "X-Deck": "1" }, body: JSON.stringify(body) }),
   }).finally(() => clearTimeout(timer));
   if (answer.ok) return answer;
-  const said = (await answer.json().catch(() => ({}))) as { error?: string };
-  throw new Refusal(answer.status, said.error ?? "refused");
+  throw await refusal(answer);
+}
+
+/** A picture of the video, unless there was no new one. */
+export interface Shot { picture: Blob | null; number: number; standing: "fine" | "covered" | "still" }
+/** The next after the one with that number, or one so many `ahead` of it, no larger than this screen needs it. */
+async function video({ after, ahead, w, h, window, whole }: { after: number; ahead: number; w: number; h: number; window: string | null; whole: boolean }, signal: AbortSignal): Promise<Shot> {
+  const answer = await fetch(`/api/video?after=${after}&ahead=${ahead}&w=${w}&h=${h}&whole=${whole}${window ? `&window=${window}` : ""}`, { signal });
+  if (!answer.ok) throw await refusal(answer);
+  const standing = (answer.headers.get("X-Standing") ?? "fine") as Shot["standing"];
+  return { picture: answer.status === 204 ? null : await answer.blob(), number: Number(answer.headers.get("X-Number")), standing };
 }
 
 /** By how much the clock of the PC is ahead of the one here. */
@@ -72,6 +86,7 @@ export const api = {
   speakers: (of?: string) => ask("speakers", { of }),
   volume: (percent: number, of?: string) => ask("volume", { percent, of }),
   brightness: (percent: number) => ask("brightness", { percent }),
+  video,
   turnTo: (id: string) => ask("window", { id }),
   choose: (way: Way, id: string) => ask("device", { way, id }),
   media: (track: "previous" | "play" | "next") => ask("media", { track }),

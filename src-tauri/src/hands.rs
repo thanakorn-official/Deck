@@ -236,7 +236,7 @@ fn power(what: Power) -> bool {
 
 /// What a phone opens has to come to the front, although the user last touched something else. Windows lets a program
 /// pass that on only if the last input came from it: this one moves the mouse by nothing.
-fn let_forward() {
+pub fn let_forward() {
     let nothing = INPUT {
         r#type: INPUT_MOUSE,
         ..Default::default()
