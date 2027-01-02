@@ -1,22 +1,17 @@
 /** The sound of the PC: the key of the microphone, the fader, and which speaker or microphone is in use. */
-import { Button, Moai } from "@noah/ui";
+import { Button } from "@noah/ui";
 import { Check, ChevronsUpDown, Headphones, Mic, MicOff, Monitor, Speaker, Volume2, VolumeX, type Icon } from "@noah/ui/signs";
-import { microphone } from "@noah/ui/statues/microphone";
-import { microphoneCut } from "@noah/ui/statues/microphoneCut";
-import { microphoneNone } from "@noah/ui/statues/microphoneNone";
-import { memo, useEffect, useState, type CSSProperties } from "react";
-import { allFit, called, chooser, shortly, type Gadget, type Sounder, type Way } from "../choice";
+import { memo, useCallback, useEffect, useState } from "react";
+import { allFit, called, naming, shortly, type Gadget, type Sounder, type Way } from "../choice";
 import { api, type Sound as Level } from "./api";
 import { useDialog } from "./dialog";
 import { Fader, useLevel } from "./fader";
-import type { Inside } from "./figures";
+import { widthOf, within, type Inside } from "./figures";
 import { buzz } from "./kept";
 import type { Common, Doing } from "./tile";
 import type { T } from "./words";
 
 const SOUNDER: Record<Sounder["shape"], Icon> = { speaker: Speaker, headphones: Headphones, screen: Monitor, mic: Mic };
-/** What the key that chooses the device takes of a tile: see `.chooser` in tiles.css. */
-const CHOOSER = 60;
 
 /** Choosing among the speakers or microphones of the PC: the one in use, the keys, and the keys on a sheet. */
 function useSounders(way: Way, devices: Sounder[] | null, t: T, run: Doing["run"]) {
@@ -61,29 +56,9 @@ function useSounders(way: Way, devices: Sounder[] | null, t: T, run: Doing["run"
   return { all, now, keys, sheet, open };
 }
 
-/** In the tile of the volume: names the speaker in use, and a tap brings up the rest. */
-function Chooser({ devices, named, t, run }: { devices: Sounder[] | null; named: boolean; t: T; run: Doing["run"] }) {
-  const { all, now, sheet, open } = useSounders("output", devices, t, run);
-  if (all.length === 0) return null;
-  const Shape = now ? SOUNDER[now.shape] : Speaker;
-  const name = now?.name ?? t("unchosen");
-  return (
-    <>
-      <button type="button" className="cap chooser" aria-label={`${t("outputNow")}: ${name}. ${t("change")}`} onClick={open}>
-        <Shape size={20} aria-hidden="true" />
-        {named && <strong>{shortly(name)}</strong>}
-        <ChevronsUpDown className="more" size={16} aria-hidden="true" />
-      </button>
-      {sheet}
-    </>
-  );
-}
-
-const STATUE = { on: microphone, off: microphoneCut, none: microphoneNone } as const;
-
-/** The one loud thing of the board: a key that stays down while the microphone is cut off, and a moai that stands on
-    it. It is named by its microphone: the one chosen for it, or the one in use. Until a phone with several pages lifts
-    the finger, it may still be a swipe and not a press. */
+/** The one loud thing of the board: a key that stays down while the microphone is cut off. It is named by its microphone:
+    the one chosen for it, or the one in use. Until a phone with several pages lifts the finger, it may still be a swipe
+    and not a press. */
 export const MicKey = memo(function MicKey({ of, sound, devices, t, run, paged, w, h }: Common & Inside & { of: Gadget | undefined; sound: Level | null; devices: Sounder[] | null; paged: boolean }) {
   const muted = (of ? sound?.mics?.[of.id] : sound?.micMuted) ?? null;
   const mic = devices?.find((device) => (of ? device.id === of.id : device.current));
@@ -92,39 +67,57 @@ export const MicKey = memo(function MicKey({ of, sound, devices, t, run, paged, 
   const long = muted === null ? t(of ? "unplugged" : "none") : t(muted ? "muted" : "live");
   const said = muted === null ? long : t(muted ? "off" : "on");
   const press = () => { buzz(30); run(api.mic(of?.id)); };
-  const statue = h >= 140 && w >= 130 ? STATUE[state] : undefined;
   const Sign = state === "on" ? Mic : MicOff;
   return (
     <button type="button" className="mic" data-state={state} data-flat={w > h * 2.1 ? "" : undefined} disabled={muted === null}
       aria-label={[name, long, muted !== null && t(muted ? "toLive" : "toMute")].filter(Boolean).join(". ")}
       onPointerDown={(event) => { if (!paged && event.button === 0) press(); }}
       onClick={(event) => { if (paged || event.detail === 0) press(); }}>
-      {statue && <Moai of={statue} unit={Math.min((h * 0.56) / statue.high, (w * 0.56) / statue.wide)} />}
       <span className="front">
-        {!statue && <Sign aria-hidden="true" />}
+        <Sign aria-hidden="true" />
         <span><strong>{name ? shortly(name) : long}</strong>{name && h >= 108 && <small>{said}</small>}</span>
       </span>
     </button>
   );
 });
 
-/** The whole tile is the fader. */
-export const Volume = memo(function Volume({ sound, devices, lying, t, run, fail, w, h }: Common & Inside & { sound: Level | null; devices: Sounder[] | null; lying: boolean }) {
-  const [volume, setVolume] = useLevel(sound?.volume ?? null, api.volume, fail);
-  const silent = sound?.soundMuted ?? false;
-  const place = devices?.length ? chooser(w, h, lying) : null;
-  const high = h - (place === "below" ? CHOOSER : 0);
+/** The whole tile is the fader, and says which speaker it is of: the one chosen for it, or the one in use. Then a tap on
+    the name brings up the others. */
+export const Volume = memo(function Volume({ of, sound, devices, lying, t, run, fail, w, h }: Common & Inside & { of: Gadget | undefined; sound: Level | null; devices: Sounder[] | null; lying: boolean }) {
+  const id = of?.id;
+  const send = useCallback((percent: number) => api.volume(percent, id), [id]);
+  const own = id === undefined ? null : sound?.speakers?.[id];
+  const [volume, setVolume] = useLevel((id === undefined ? sound?.volume : own?.volume) ?? null, send, fail);
+  const { all, now, sheet, open } = useSounders("output", devices, t, run);
+  const silent = (id === undefined ? sound?.soundMuted : own?.muted) ?? false;
+  const mine = id === undefined ? now : all.find((device) => device.id === id);
+  const name = mine?.name ?? of?.name ?? (all.length > 0 ? t("unchosen") : null);
+  const how = name ? naming(w, h, lying) : null;
+  const Shape = mine ? SOUNDER[mine.shape] : Speaker;
   const Sign = silent ? VolumeX : Volume2;
+  const says = of && devices && !mine ? t("unplugged") : silent ? t("silent") : undefined;
+  const short = name ? shortly(name) : "";
+  const key = how === "key" && !of && all.length > 1;
+  // As tiles.css writes it. The name comes before its sign, and may take two lines where the tile is high.
+  const room = (lying ? w * 0.7 - 24 : w - 12) - (key ? 30 : 0);
+  const wide = widthOf(short) * 1.2 * within(14, lying ? h * 0.13 : w * 0.115, 20);
+  const two = how === "key" && !lying && wide > room;
+  const label = <>{wide + 24 <= room && <Shape size={18} aria-hidden="true" />}<span>{short}</span></>;
   return (
-    <section className="sound" data-choose={place ?? undefined} aria-label={t("volume")}>
-      <Fader name={t("volume")} less={t("down")} more={t("up")} level={volume} set={setVolume} says={silent ? t("silent") : undefined} lying={lying} hue={silent ? "stone" : "blue"}
-        long={lying ? w - (place === "beside" ? CHOOSER : 0) : high} across={lying ? high : w} style={{ "--h": `${high}px` } as CSSProperties}>
-        <button type="button" className="mute" aria-label={t(silent ? "sound" : "silence")} aria-pressed={silent} disabled={volume === null} onClick={() => { buzz(15); run(api.speakers()); }}>
-          <Sign aria-hidden="true" />
-          <strong>{volume ?? "–"}</strong>
-        </button>
+    <section className="sound" aria-label={[t("volume"), name].filter(Boolean).join(". ")}>
+      <Fader name={t("volume")} less={t("down")} more={t("up")} level={volume} set={setVolume} says={says} lying={lying} hue={silent ? "stone" : "blue"}
+        long={lying ? w : h} across={lying ? h : w} under={how ? short : undefined}>
+        <div className="head">
+          <button type="button" className="mute" aria-label={t(silent ? "sound" : "silence")} aria-pressed={silent} disabled={volume === null} onClick={() => { buzz(15); run(api.speakers(id)); }}>
+            <Sign aria-hidden="true" />
+            <strong>{volume ?? "–"}</strong>
+          </button>
+          {key
+            ? <button type="button" className="whose" data-two={two ? "" : undefined} aria-label={`${t("outputNow")}: ${name}. ${t("change")}`} onClick={open}>{label}<ChevronsUpDown className="others" size={16} aria-hidden="true" /></button>
+            : how && <span className="whose" data-two={two ? "" : undefined}>{label}</span>}
+        </div>
       </Fader>
-      {place && <Chooser devices={devices} named={place === "below" && w >= 150} t={t} run={run} />}
+      {!of && sheet}
     </section>
   );
 });
@@ -169,7 +162,7 @@ export const Sounding = memo(function Sounding({ way, of, devices, t, run, w, h 
       <button type="button" className="cap sounding" data-beside={beside ? "" : undefined} data-two={!beside && h >= 92 ? "" : undefined} aria-label={`${t(`${way}Now`)}: ${name}. ${t("change")}`} onClick={open}>
         <Shape aria-hidden="true" />
         <span><strong>{shortly(name)}</strong></span>
-        {beside && <ChevronsUpDown className="more" size={20} aria-hidden="true" />}
+        {beside && <ChevronsUpDown className="others" size={20} aria-hidden="true" />}
       </button>
       {sheet}
     </>

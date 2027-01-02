@@ -16,13 +16,14 @@ export type TileOf<B> =
   | (Place<"note"> & { text: string })
   /** Without `of` it is about the one in use. */
   | (Place<"mic"> & { of?: Gadget | undefined })
+  | (Place<"volume"> & { of?: Gadget | undefined })
   | (Place<"output"> & { of?: Gadget | undefined })
   | (Place<"input"> & { of?: Gadget | undefined })
   | (Place<"system"> & { parts: Part[] })
   | (Place<"battery"> & { of: string[] })
   | (Place<"usage"> & { of: string[] })
   | (Place<"programs"> & { of: string[] })
-  | Place<Exclude<Kind, "button" | "timer" | "note" | "mic" | "output" | "input" | "system" | "battery" | "usage" | "programs">>;
+  | Place<Exclude<Kind, "button" | "timer" | "note" | "mic" | "volume" | "output" | "input" | "system" | "battery" | "usage" | "programs">>;
 /** The columns and rows are those the user chose for screens that lie down and that stand up. */
 export interface PageOf<B> { id: string; tiles: TileOf<B>[]; wide?: number; tall?: number; wideRows?: number; tallRows?: number }
 
@@ -68,27 +69,39 @@ export function batteries(own: { level: number; charging: boolean } | null, devi
 export interface Sounder { id: string; name: string; shape: "speaker" | "headphones" | "screen" | "mic"; current: boolean }
 export interface Sounders { output: Sounder[]; input: Sounder[] }
 export type Way = keyof Sounders;
-/** Windows writes `what it is (what it belongs to)`, with a number in front when it met several of the same. */
+/** Windows writes `what it is (what it belongs to)`, with a number in front when it met several of the same. Both may
+    have brackets of their own: `Speaker (Desk) (Realtek(R) Audio)` is one that its owner called `Speaker (Desk)`. */
 export function called(name: string): { title: string; from: string } {
-  const [, title, from] = /^(.+?) \((?:\d+- ?)?(.+)\)$/.exec(name) ?? [];
-  return title && from ? { title, from } : { title: name, from: "" };
+  let open = name.endsWith(")") ? name.length - 1 : -1;
+  for (let depth = 1; open > 0 && depth > 0;) {
+    open--;
+    if (name[open] === ")") depth++;
+    if (name[open] === "(") depth--;
+  }
+  const title = name.slice(0, Math.max(0, open)).trim();
+  const from = name.slice(open + 1, -1).replace(/^\d+- ?/, "").trim();
+  return title && from && name[open - 1] === " " ? { title, from } : { title: name, from: "" };
 }
 /** Names that say what it is, which half of all devices share. */
 const GENERIC = /^((internal |built-in )?(microphone|mic)( array)?|headset( microphone| earphone)?|head(phone|set)s?|earphones?|speakers?|line( in| out)?|digital (output|audio).*|(ชุด)?หูฟัง|ลำโพง|(ชุด)?ไมโครโฟน.*)$/i;
 /** As short as it can be and still tell one from the others. */
 export function shortly(name: string): string {
   const { title, from } = called(name);
-  return from && GENERIC.test(title) ? from : title;
+  if (from && GENERIC.test(title)) return from;
+  // What its owner wrote beside it says it best.
+  const own = called(title);
+  return own.from && GENERIC.test(own.title) ? own.from : title;
 }
 const ROW = 54;
 /** Whether every device has room for a key that a finger can hit, so that none has to be looked for. */
 export const allFit = (count: number, width: number, height: number): boolean => count > 0 && width >= 190 && count * ROW <= height;
 
-/** Where the volume offers the other speakers: on a key below it, or beside it where the tile lies and is low, or not
-    at all where a finger could not hit it. What the tile is for keeps the most of it. */
-export function chooser(width: number, height: number, lying: boolean): "below" | "beside" | null {
-  if (!lying) return width >= 64 && height >= 190 ? "below" : null;
-  return height >= 130 && width >= 150 ? "below" : width >= 230 ? "beside" : null;
+/** How the volume says the name of its speaker: as a key that brings up the others, as words alone where a finger could
+    not hit it, or not at all where there is no room. What the tile is for keeps the most of it. */
+export function naming(width: number, height: number, lying: boolean): "key" | "words" | null {
+  if (width < (lying ? 160 : 64)) return null;
+  if (lying) return height >= 100 ? "key" : height >= 84 ? "words" : null;
+  return height >= 190 ? "key" : height >= 150 ? "words" : null;
 }
 
 export interface Bands { columns: number; fits: number }

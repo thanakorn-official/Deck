@@ -39,9 +39,11 @@ export function example(page: Page, known: Known, t: T): State {
   const batteries = [...(known.batteries ?? [])];
   const wanted = new Set<string>();
   const mics: Record<string, boolean> = {};
+  const speakers: Record<string, { volume: number; muted: boolean }> = {};
   for (const tile of page.tiles) {
     if (tile.kind === "usage") for (const key of tile.of) if (!plans.some((plan) => key.split("/")[0] === plan.id)) wanted.add(key);
     if (tile.kind === "mic" && tile.of) mics[tile.of.id] = false;
+    if (tile.kind === "volume" && tile.of) speakers[tile.of.id] = { volume: 42, muted: false };
     if (tile.kind === "battery") {
       for (const id of tile.of) {
         if (id !== THIS_PC && id !== EVERY_BATTERY && batteries.every((device) => device.id !== id)) batteries.push({ id, name: t("lostBattery"), kind: "other", level: 64, charging: false, away: false });
@@ -60,7 +62,7 @@ export function example(page: Page, known: Known, t: T): State {
     input: known.devices?.input.length ? known.devices.input : [some("3", t("someMic"), "mic", true)],
   };
   return {
-    revision: 0, sound: { volume: 42, soundMuted: false, micMuted: false, mics }, devices, brightness: 70,
+    revision: 0, sound: { volume: 42, soundMuted: false, micMuted: false, mics, speakers }, devices, brightness: 70,
     pc: { cpu: 23, gpu: 71, memory: 58, disk: { used: 64, free: 182 }, down: 2355, up: 120, battery: { level: 76, charging: true } },
     media: { title: t("someSong"), artist: t("someBand"), playing: true, art: COVER, length: 200_000, position: 80_000, since: Date.now() }, usage: plans, batteries,
     // None of the real ones: this window may be seen by others.

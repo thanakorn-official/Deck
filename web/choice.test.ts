@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { allFit, bands, batteries, called, chooser, limitKey, limitName, shortly, stands, used, type Device, type Plan } from "./choice";
+import { allFit, bands, batteries, called, limitKey, limitName, naming, shortly, stands, used, type Device, type Plan } from "./choice";
 
 const limit = (usedPercent: number, minutes: number | null = 300, scope: string | null = null) => ({ usedPercent, minutes, scope, resetsAt: null });
 const claude: Plan = { id: "claude", name: "Claude Code", limits: [limit(20), limit(60, 10080)] };
@@ -31,14 +31,14 @@ test("batteries are this PC's own and those that Battery knows", () => {
   expect(ids(["pc"])).toEqual(["pc"]);
 });
 
-test("the volume has a place to choose the speaker where a finger can hit it", () => {
-  // Below the fader, as long as that keeps its length.
-  expect(chooser(115, 220, false)).toBe("below");
-  expect(chooser(115, 150, false)).toBeNull();
+test("the volume names its speaker, on a key where a finger can hit it", () => {
+  expect(naming(115, 220, false)).toBe("key");
+  expect(naming(115, 160, false)).toBe("words");
+  expect(naming(115, 120, false)).toBeNull();
   // Lying, it is the height that runs out first.
-  expect(chooser(370, 220, true)).toBe("below");
-  expect(chooser(370, 105, true)).toBe("beside");
-  expect(chooser(200, 105, true)).toBeNull();
+  expect(naming(370, 220, true)).toBe("key");
+  expect(naming(240, 90, true)).toBe("words");
+  expect(naming(120, 90, true)).toBeNull();
 });
 
 test("figures go side by side before they get low, and only then are some left out", () => {
@@ -67,6 +67,8 @@ test("the name of a speaker is split into what it is and what it belongs to", ()
   expect(called("Speakers (Realtek(R) Audio)")).toEqual({ title: "Speakers", from: "Realtek(R) Audio" });
   expect(called("Headphones (2- WH-1000XM4)")).toEqual({ title: "Headphones", from: "WH-1000XM4" });
   expect(called("CABLE Output")).toEqual({ title: "CABLE Output", from: "" });
+  expect(called("Speaker (Laptop) (Realtek(R) Audio)")).toEqual({ title: "Speaker (Laptop)", from: "Realtek(R) Audio" });
+  expect(called("Left) speaker (")).toEqual({ title: "Left) speaker (", from: "" });
 });
 
 test("the devices are listed on the tile only if all of them fit", () => {
@@ -82,4 +84,8 @@ test("a key for one microphone is named so that it can be told from the others",
   expect(shortly("Headset Microphone (WH-1000XM4)")).toBe("WH-1000XM4");
   expect(shortly("CABLE Output (VB-Audio Virtual Cable)")).toBe("CABLE Output");
   expect(shortly("Microphone")).toBe("Microphone");
+  // Named by its owner in Windows.
+  expect(shortly("Speaker (Laptop) (Realtek(R) Audio)")).toBe("Laptop");
+  expect(shortly("Microphone (Razer) (2- Razer Seiren Mini)")).toBe("Razer");
+  expect(shortly("Kitchen (Realtek(R) Audio)")).toBe("Kitchen");
 });

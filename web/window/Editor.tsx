@@ -277,19 +277,21 @@ function UsageFields({ of, language, t, pick }: { of: string[]; language: Langua
 }
 
 /** Which speaker or microphone a tile belongs to. The name is kept too, for while it is unplugged. */
-function GadgetFields({ of, way, kind, t, pick }: { of: Gadget | undefined; way: Way; kind: "mic" | Way; t: T; pick: Pick }) {
+function GadgetFields({ of, way, kind, t, pick }: { of: Gadget | undefined; way: Way; kind: "mic" | "volume" | Way; t: T; pick: Pick }) {
   const choices = useChoices();
   if (!choices) return null;
   const here: Gadget[] = choices.devices[way].map(({ id, name }) => ({ id, name }));
   const all = of && here.every(({ id }) => id !== of.id) ? [...here, of] : here;
+  /** It is for the one in use, whichever that is, until it is given one of its own. */
+  const follows = kind === "mic" || kind === "volume";
   const same = (name: string) => all.filter((one) => shortly(one.name) === shortly(name)).length > 1;
   return (
     <>
       <Picks label={t(way === "input" ? "whichMic" : "whichSpeaker")}>
-        <Button small aria-pressed={!of} onClick={() => pick({ of: undefined })}>{t(kind === "mic" ? "theOneInUse" : "chooseThere")}</Button>
+        <Button small aria-pressed={!of} onClick={() => pick({ of: undefined })}>{t(follows ? "theOneInUse" : "chooseThere")}</Button>
         {all.map(({ id, name }) => <Button small key={id} aria-pressed={of?.id === id} title={name} onClick={() => pick({ of: { id, name } })}>{same(name) ? name : shortly(name)}</Button>)}
       </Picks>
-      <Hint>{t(of ? (kind === "mic" ? "micOwn" : "gadgetOwn") : kind === "mic" ? "micAny" : "gadgetAny")}</Hint>
+      <Hint>{t(follows ? `${kind}${of ? "Own" : "Any"}` : of ? "gadgetOwn" : "gadgetAny")}</Hint>
     </>
   );
 }
@@ -401,6 +403,7 @@ export function Editor({ tile, saved, page, pages, language, t, leaving, notices
           {tile.at ? <AlarmFields at={tile.at} t={t} pick={pick} /> : <TimerFields minutes={tile.minutes} t={t} pick={pick} />}
         </>}
         {tile.kind === "mic" && <GadgetFields kind="mic" way="input" of={tile.of} t={t} pick={pick} />}
+        {tile.kind === "volume" && <GadgetFields kind="volume" way="output" of={tile.of} t={t} pick={pick} />}
         {(tile.kind === "input" || tile.kind === "output") && <GadgetFields kind={tile.kind} way={tile.kind} of={tile.of} t={t} pick={pick} />}
         {tile.kind === "note" && <NoteFields text={tile.text} t={t} pick={pick} />}
         {more}

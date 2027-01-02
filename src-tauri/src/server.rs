@@ -3,7 +3,7 @@
 
 use crate::deck::Deck;
 use crate::hands::{Act, Done, Failure};
-use crate::live::{address, own_mics};
+use crate::live::{address, own_mics, own_speakers};
 use crate::settings::{Action, MOST_SCREENS, OWN, Power, Screen, Show};
 use crate::sound;
 use axum::extract::{DefaultBodyLimit, Path, Request, State};
@@ -334,7 +334,7 @@ async fn clear(State(door): State<Door>, Json(Clear { ids }): Json<Clear>) -> Re
 
 #[derive(Deserialize)]
 struct Which {
-    /// The microphone that the tile belongs to, if not to the one in use.
+    /// The microphone or speaker that the tile belongs to, if not to the one in use.
     of: Option<String>,
 }
 
@@ -374,7 +374,12 @@ async fn window(State(door): State<Door>, Json(Turn { id }): Json<Turn>) -> Resp
     )
 }
 
-async fn brightness(State(door): State<Door>, Json(Volume { percent }): Json<Volume>) -> Response {
+#[derive(Deserialize)]
+struct Bright {
+    percent: u8,
+}
+
+async fn brightness(State(door): State<Door>, Json(Bright { percent }): Json<Bright>) -> Response {
     done(
         &door,
         blocking(&door.deck, move |deck| deck.hands.set_brightness(percent)).await,
@@ -400,23 +405,36 @@ async fn device(State(door): State<Door>, Json(Choice { way, id }): Json<Choice>
     done(&door, blocking(&door.deck, choose).await)
 }
 
-async fn speakers(State(door): State<Door>) -> Response {
-    done(
-        &door,
-        blocking(&door.deck, |deck| deck.hands.toggle_speakers()).await,
-    )
+/// A speaker without a tile of its own is not for a phone to touch.
+fn known_speaker(deck: &Deck, of: Option<&str>) -> Done {
+    match of {
+        Some(of) if !own_speakers(&deck.settings()).iter().any(|own| own == of) => {
+            Err(Failure::Refused)
+        }
+        _ => Ok(()),
+    }
+}
+
+async fn speakers(State(door): State<Door>, Json(Which { of }): Json<Which>) -> Response {
+    let toggle = move |deck: &Deck| {
+        known_speaker(deck, of.as_deref())?;
+        deck.hands.toggle_speakers(of.as_deref())
+    };
+    done(&door, blocking(&door.deck, toggle).await)
 }
 
 #[derive(Deserialize)]
 struct Volume {
     percent: u8,
+    of: Option<String>,
 }
 
-async fn volume(State(door): State<Door>, Json(Volume { percent }): Json<Volume>) -> Response {
-    done(
-        &door,
-        blocking(&door.deck, move |deck| deck.hands.set_volume(percent)).await,
-    )
+async fn volume(State(door): State<Door>, Json(Volume { percent, of }): Json<Volume>) -> Response {
+    let set = move |deck: &Deck| {
+        known_speaker(deck, of.as_deref())?;
+        deck.hands.set_volume(of.as_deref(), percent)
+    };
+    done(&door, blocking(&door.deck, set).await)
 }
 
 #[derive(Deserialize)]
@@ -522,7 +540,7 @@ mod tests {
     use crate::noah::Noah;
     use crate::notices::Notice;
     use crate::programs::Program;
-    use crate::sound::{Device, Devices, Shape, Sound};
+    use crate::sound::{Device, Devices, Loud, Shape, Sound};
     use noah_kit::windows_open::Window;
     use reqwest::{Client, Method, RequestBuilder};
     use std::sync::Mutex;
@@ -538,12 +556,17 @@ mod tests {
     }
 
     impl Hands for Fake {
-        fn sound(&self, _: Option<&str>, mics: &[String]) -> Sound {
+        fn sound(&self, _: Option<&str>, mics: &[String], speakers: &[String]) -> Sound {
+            let loud = Loud {
+                volume: 25,
+                muted: false,
+            };
             Sound {
                 volume: Some(40),
                 sound_muted: false,
                 mic_muted: Some(true),
                 mics: mics.iter().map(|id| (id.clone(), false)).collect(),
+                speakers: speakers.iter().map(|id| (id.clone(), loud)).collect(),
             }
         }
         fn devices(&self) -> Devices {
@@ -592,11 +615,15 @@ mod tests {
         fn chosen_mic(&self) -> Option<String> {
             Some("old".into())
         }
-        fn toggle_speakers(&self) -> Done {
-            Err(Failure::NoDevice)
+        fn toggle_speakers(&self, of: Option<&str>) -> Done {
+            match of {
+                Some(of) => self.did(format!("speaker {of}")),
+                None => Err(Failure::NoDevice),
+            }
         }
-        fn set_volume(&self, percent: u8) -> Done {
-            self.did(format!("volume {percent}"))
+        fn set_volume(&self, of: Option<&str>, percent: u8) -> Done {
+            let of = of.map_or(String::new(), |of| format!(" of {of}"));
+            self.did(format!("volume{of} {percent}"))
         }
         fn act(&self, action: &Action) -> Done {
             self.did(format!("{action:?}"))
@@ -738,6 +765,29 @@ mod tests {
             *lock(&test.did.0),
             ["mic one", "window 1a", "brightness 50"]
         );
+    }
+
+    #[tokio::test]
+    async fn a_volume_can_belong_to_one_speaker() {
+        let test = Test::new(Way::Usb).await;
+        let set = || test.post("/api/volume", json!({ "percent": 20, "of": "b" }));
+        let mute = || test.post("/api/speakers", json!({ "of": "b" }));
+        assert_eq!(status(set()).await, 500);
+        assert_eq!(status(mute()).await, 500);
+        let own = json!({ "id": "v", "w": 1, "h": 2, "kind": "volume", "of": { "id": "b", "name": "B" } });
+        lay(&test, json!([own]));
+        assert_eq!(status(set()).await, 204);
+        assert_eq!(status(mute()).await, 204);
+        assert_eq!(*lock(&test.did.0), ["volume of b 20", "speaker b"]);
+
+        tokio::spawn(crate::live::run(test.deck.clone()));
+        let mut answer = test.ask(Method::GET, "/api/live").send().await.unwrap();
+        let mut told = String::new();
+        while !told.contains(r#""speakers":{"b":{"muted":false,"volume":25}}"#) {
+            let more = tokio::time::timeout(Duration::from_secs(10), answer.chunk()).await;
+            let more = more.expect(&told).unwrap().unwrap();
+            told.push_str(&String::from_utf8_lossy(&more));
+        }
     }
 
     #[tokio::test]

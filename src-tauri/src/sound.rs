@@ -27,6 +27,15 @@ pub struct Sound {
     pub mic_muted: Option<bool>,
     /// The same of those that were asked for by their ids, where they can be used now.
     pub mics: BTreeMap<String, bool>,
+    pub speakers: BTreeMap<String, Loud>,
+}
+
+/// How loud one speaker is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Loud {
+    /// Percent.
+    pub volume: u8,
+    pub muted: bool,
 }
 
 /// Where sound comes out, or goes in.
@@ -113,8 +122,19 @@ fn endpoint(flow: EDataFlow, chosen: Option<String>) -> Result<IAudioEndpointVol
     }
 }
 
-fn speakers() -> Result<IAudioEndpointVolume> {
-    endpoint(eRender, None)
+/// One speaker by its id, or the one in use.
+fn speakers(of: Option<&str>) -> Result<IAudioEndpointVolume> {
+    of.map_or_else(|| endpoint(eRender, None), |id| this(Way::Output, id))
+}
+
+fn loud(speakers: &IAudioEndpointVolume) -> Result<Loud> {
+    // SAFETY: calls on a live interface of this thread.
+    unsafe {
+        Ok(Loud {
+            volume: (speakers.GetMasterVolumeLevelScalar()? * 100.0).round() as u8,
+            muted: speakers.GetMute().is_ok_and(|muted| muted.as_bool()),
+        })
+    }
 }
 
 /// This very one, if it can be used now.
@@ -229,18 +249,19 @@ pub fn choose(way: Way, id: &str) -> Result<()> {
     Ok(())
 }
 
-/// `mics` are the ids of microphones that are wanted besides the one in use.
-pub fn read(past_mic: Option<&str>, mics: &[String]) -> Sound {
+/// `mics` and `own` are the ids of microphones and speakers that are wanted besides those in use.
+pub fn read(past_mic: Option<&str>, mics: &[String], own: &[String]) -> Sound {
     let mut sound = Sound::default();
+    if let Ok(now) = speakers(None).and_then(|speakers| loud(&speakers)) {
+        (sound.volume, sound.sound_muted) = (Some(now.volume), now.muted);
+    }
+    for id in own {
+        if let Ok(now) = speakers(Some(id)).and_then(|speakers| loud(&speakers)) {
+            sound.speakers.insert(id.clone(), now);
+        }
+    }
     // SAFETY: calls on live interfaces of this thread.
     unsafe {
-        if let Ok(speakers) = speakers() {
-            sound.volume = speakers
-                .GetMasterVolumeLevelScalar()
-                .ok()
-                .map(|level| (level * 100.0).round() as u8);
-            sound.sound_muted = speakers.GetMute().is_ok_and(|muted| muted.as_bool());
-        }
         sound.mic_muted = microphone(past_mic)
             .and_then(|mic| mic.GetMute())
             .ok()
@@ -269,13 +290,13 @@ pub fn toggle_this_mic(id: &str) -> Result<()> {
     toggle(this(Way::Input, id))
 }
 
-pub fn toggle_speakers() -> Result<()> {
-    toggle(speakers())
+pub fn toggle_speakers(of: Option<&str>) -> Result<()> {
+    toggle(speakers(of))
 }
 
 /// Sets the volume, and like Windows' own slider makes muted speakers sound again.
-pub fn set_volume(percent: u8) -> Result<()> {
-    let speakers = speakers()?;
+pub fn set_volume(of: Option<&str>, percent: u8) -> Result<()> {
+    let speakers = speakers(of)?;
     let level = f32::from(percent.min(100)) / 100.0;
     // SAFETY: as above.
     unsafe {
@@ -291,9 +312,9 @@ mod tests {
     /// Reads the real devices; a build server may have none.
     #[test]
     fn the_sound_can_be_read_from_any_thread() {
-        let here = read(None, &[]);
+        let here = read(None, &[], &[]);
         assert!(here.volume.is_none_or(|volume| volume <= 100));
-        let there = std::thread::spawn(|| read(None, &[])).join().unwrap();
+        let there = std::thread::spawn(|| read(None, &[], &[])).join().unwrap();
         assert_eq!(here.volume.is_some(), there.volume.is_some());
     }
 
@@ -316,10 +337,17 @@ mod tests {
         }
         // A microphone is no speaker.
         if let Some(mic) = before.input.first() {
-            let known = read(None, &[mic.id.clone(), "no such device".into()]).mics;
+            let known = read(None, &[mic.id.clone(), "no such device".into()], &[]).mics;
             assert!(known.len() == 1 && known.contains_key(&mic.id));
             assert!(toggle_this_mic("no such device").is_err());
             assert!(choose(Way::Output, &mic.id).is_err());
+        }
+        if let Some(speaker) = before.output.iter().find(|device| device.current) {
+            let asked = [speaker.id.clone(), "no such device".into()];
+            let known = read(None, &[], &asked);
+            assert_eq!(known.speakers.len(), 1);
+            assert_eq!(Some(known.speakers[&speaker.id].volume), known.volume);
+            assert!(set_volume(Some("no such device"), 50).is_err());
         }
         assert_eq!(devices(), before);
     }

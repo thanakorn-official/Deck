@@ -176,10 +176,10 @@ function Content({ tile, state, paged, all, asleep = false, w, h, ...common }: C
   switch (tile.kind) {
     case "button": return <Key id={tile.id} label={tile.label} icon={tile.icon} own={tile.own} {...(tile.sure && { sure: tile.sure })} t={common.t} run={common.run} {...size} />;
     case "mic": return <MicKey of={tile.of} sound={state.sound} devices={state.devices?.input ?? null} paged={paged} {...size} {...common} />;
-    case "volume": return <Volume sound={state.sound} devices={state.devices?.output ?? null} lying={w > h * 1.2} {...size} {...common} />;
+    case "volume": return <Volume of={tile.of} sound={state.sound} devices={state.devices?.output ?? null} lying={w > h * 1.5} {...size} {...common} />;
     case "output":
     case "input": return <Sounding way={tile.kind} of={tile.of} devices={state.devices?.[tile.kind] ?? null} {...size} {...common} />;
-    case "brightness": return <Brightness percent={state.brightness} lying={w > h * 1.2} {...size} {...common} />;
+    case "brightness": return <Brightness percent={state.brightness} lying={w > h * 1.5} {...size} {...common} />;
     case "clock": return <Clock language={common.language} programs={state.programs} t={common.t} run={common.run} {...size} />;
     case "month": return <Month language={common.language} t={common.t} {...size} />;
     case "media": return <Media media={state.media} {...size} {...common} />;

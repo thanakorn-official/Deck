@@ -24,7 +24,7 @@ export function nameOf(tile: Tile, t: T): string {
   if (tile.kind === "button") return tile.label;
   if (tile.kind === "system") return tile.parts.map((part) => t(`part.${part}`)).join(" ");
   if (tile.kind === "battery" && tile.of.length === 1 && tile.of[0] === THIS_PC) return t("thisPc");
-  if ((tile.kind === "mic" || tile.kind === "output" || tile.kind === "input") && tile.of) return shortly(tile.of.name);
+  if ((tile.kind === "mic" || tile.kind === "volume" || tile.kind === "output" || tile.kind === "input") && tile.of) return shortly(tile.of.name);
   if (tile.kind === "timer" && tile.at) return `${t("alarm")} ${tile.at}`;
   return t(`kind.${tile.kind}`);
 }

@@ -8,9 +8,15 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.Insets;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioManager;
+import android.media.AudioTrack;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
@@ -57,6 +63,7 @@ public final class Main extends Activity {
     private volatile int search;
     /** The navigation buttons stay, and the panel ends where they begin. */
     private boolean buttons;
+    private AudioTrack bell;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -112,6 +119,10 @@ public final class Main extends Activity {
     @Override
     protected void onDestroy() {
         search++;
+        synchronized (this) {
+            if (bell != null) bell.release();
+            bell = null;
+        }
         web.destroy();
         super.onDestroy();
     }
@@ -323,6 +334,57 @@ public final class Main extends Activity {
         }
     }
 
+    private static final int RATE = 22050;
+
+    /** Three short tones in a row, as loud as the alarm clock of this device: the music may be off at night. */
+    private synchronized void ringOnce() {
+        if (isDestroyed()) return;
+        if (bell == null) {
+            short[] sound = new short[(int) (RATE * 1.3)];
+            for (int tone = 0; tone < 3; tone++) {
+                int from = (int) (RATE * 0.45 * tone);
+                int length = (int) (RATE * 0.35);
+                for (int i = 0; i < length; i++) {
+                    double at = (double) i / RATE;
+                    // It starts softly, which takes the click out of it, and fades.
+                    double loud = Math.min(1, at * 200) * Math.exp(-at * 9) * 0.8;
+                    sound[from + i] = (short) (Math.sin(2 * Math.PI * 880 * at) * loud * Short.MAX_VALUE);
+                }
+            }
+            AudioAttributes alarm = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
+            AudioFormat format = new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build();
+            AudioTrack made = new AudioTrack(alarm, format, sound.length * 2, AudioTrack.MODE_STATIC,
+                    AudioManager.AUDIO_SESSION_ID_GENERATE);
+            if (made.write(sound, 0, sound.length) != sound.length) {
+                made.release();
+                return;
+            }
+            // Once it is over it holds on to nothing.
+            made.setPlaybackPositionUpdateListener(new AudioTrack.OnPlaybackPositionUpdateListener() {
+                @Override
+                public void onMarkerReached(AudioTrack track) {
+                    hush(track);
+                }
+
+                @Override
+                public void onPeriodicNotification(AudioTrack track) {
+                }
+            }, new Handler(Looper.getMainLooper()));
+            bell = made;
+        } else {
+            bell.stop();
+            bell.reloadStaticData();
+        }
+        bell.setNotificationMarkerPosition(bell.getBufferSizeInFrames() - 1);
+        bell.play();
+    }
+
+    private synchronized void hush(AudioTrack track) {
+        if (bell == track) track.stop();
+    }
+
     private final class Client extends WebViewClient {
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -361,6 +423,22 @@ public final class Main extends Activity {
                 kept.edit().putString("theme", theme).apply();
                 paint();
             });
+        }
+
+        @JavascriptInterface
+        public void ring() {
+            try {
+                ringOnce();
+            } catch (RuntimeException busy) {
+                // The sound of the device is taken: the panel still shows it.
+            }
+        }
+
+        /** Not even an alarm clock is heard: its volume is at nothing, or nothing at all may disturb. */
+        @JavascriptInterface
+        public boolean silent() {
+            AudioManager audio = (AudioManager) getSystemService(AUDIO_SERVICE);
+            return audio != null && audio.getStreamVolume(AudioManager.STREAM_ALARM) == 0;
         }
 
         /** There is something to see. */

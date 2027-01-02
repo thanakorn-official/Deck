@@ -62,8 +62,8 @@ pub type Done = Result<(), Failure>;
 
 /// All of these may take a moment and are called where that is no problem.
 pub trait Hands: Send + Sync + 'static {
-    /// `past_mic` is explained in `Settings`, and `mics` in `sound::read`.
-    fn sound(&self, past_mic: Option<&str>, mics: &[String]) -> Sound;
+    /// `past_mic` is explained in `Settings`, and the others in `sound::read`.
+    fn sound(&self, past_mic: Option<&str>, mics: &[String], speakers: &[String]) -> Sound;
     fn devices(&self) -> Devices;
     fn toggle_mic(&self, past_mic: Option<&str>) -> Done;
     fn toggle_this_mic(&self, id: &str) -> Done;
@@ -71,8 +71,9 @@ pub trait Hands: Send + Sync + 'static {
     fn choose(&self, way: Way, id: &str) -> Done;
     /// The microphone chosen in NOAH Microphone.
     fn chosen_mic(&self) -> Option<String>;
-    fn toggle_speakers(&self) -> Done;
-    fn set_volume(&self, percent: u8) -> Done;
+    /// Of one speaker by its id, or of the one in use.
+    fn toggle_speakers(&self, of: Option<&str>) -> Done;
+    fn set_volume(&self, of: Option<&str>, percent: u8) -> Done;
     /// Percent; none where the screen cannot be told.
     fn brightness(&self) -> Option<u8>;
     fn set_brightness(&self, percent: u8) -> Done;
@@ -93,9 +94,17 @@ pub trait Hands: Send + Sync + 'static {
 
 pub struct ThisPc;
 
+/// Why a speaker did not do it: that very one is gone, or there is none.
+fn silent(of: Option<&str>) -> Failure {
+    match of {
+        Some(_) => Failure::DeviceGone,
+        None => Failure::NoDevice,
+    }
+}
+
 impl Hands for ThisPc {
-    fn sound(&self, past_mic: Option<&str>, mics: &[String]) -> Sound {
-        sound::read(past_mic, mics)
+    fn sound(&self, past_mic: Option<&str>, mics: &[String], speakers: &[String]) -> Sound {
+        sound::read(past_mic, mics, speakers)
     }
 
     fn devices(&self) -> Devices {
@@ -118,12 +127,12 @@ impl Hands for ThisPc {
         sound::chosen_mic()
     }
 
-    fn toggle_speakers(&self) -> Done {
-        sound::toggle_speakers().map_err(|_| Failure::NoDevice)
+    fn toggle_speakers(&self, of: Option<&str>) -> Done {
+        sound::toggle_speakers(of).map_err(|_| silent(of))
     }
 
-    fn set_volume(&self, percent: u8) -> Done {
-        sound::set_volume(percent).map_err(|_| Failure::NoDevice)
+    fn set_volume(&self, of: Option<&str>, percent: u8) -> Done {
+        sound::set_volume(of, percent).map_err(|_| silent(of))
     }
 
     fn brightness(&self) -> Option<u8> {

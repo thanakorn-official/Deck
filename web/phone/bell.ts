@@ -1,4 +1,5 @@
 /** What rings on this device. */
+import { app } from "./app";
 import { buzz } from "./kept";
 
 /** Only a tap may start sound in a browser, so it is made ready by one. */
@@ -9,7 +10,8 @@ export function readyBell() {
 
 export function ring() {
   buzz([300, 150, 300, 150, 300]);
-  // Deck's own app lets it start without a tap.
+  if (app?.ring) { app.ring(); return; }
+  // An older app of Deck lets it start without a tap, but it is as loud as the music there.
   readyBell();
   if (!audio) return;
   for (const at of [0, 0.45, 0.9]) {

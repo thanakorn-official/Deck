@@ -6,6 +6,7 @@ import type { Program } from "../choice";
 import { dayNames, firstDay, monthName, weeksOf } from "../month";
 import type { Language } from "../words";
 import { api } from "./api";
+import { app } from "./app";
 import { readyBell, ring } from "./bell";
 import { useDialog } from "./dialog";
 import { Fill, type Inside } from "./figures";
@@ -142,18 +143,28 @@ export const Alarm = memo(function Alarm({ id, at, h, t, asleep }: { id: string;
     const every = setInterval(() => { if (Date.now() - since < RINGS) ring(); else setSince(null); }, 2000);
     return () => clearInterval(every);
   }, [since]);
+  // Better known now than in the morning.
+  const [silent, setSilent] = useState(false);
+  useEffect(() => {
+    if (asleep || !alarm.on || !app?.silent) return;
+    const ask = () => setSilent(app?.silent?.() ?? false);
+    ask();
+    const every = setInterval(ask, 5000);
+    return () => { clearInterval(every); setSilent(false); };
+  }, [asleep, alarm.on]);
   const rings = since !== null;
-  const Sign = alarm.on ? AlarmClock : BellSlash;
+  const Sign = alarm.on && !silent ? AlarmClock : BellSlash;
+  const says = t(rings ? "alarmStop" : !alarm.on ? "alarmOff" : silent ? "alarmSilent" : "alarmOn");
   return (
     <section className="timer" data-step={rings ? "over" : "still"}>
-      <button type="button" className="cap" data-hue="gold" data-off={alarm.on ? undefined : ""} aria-label={`${t("alarm")} ${at}. ${t(rings ? "alarmStop" : alarm.on ? "alarmOn" : "alarmOff")}`} onClick={() => {
+      <button type="button" className="cap" data-hue="gold" data-off={alarm.on ? undefined : ""} aria-label={`${t("alarm")} ${at}. ${says}`} onClick={() => {
         buzz(15);
         readyBell();
         if (rings) setSince(null); else set({ ...alarm, on: !alarm.on });
       }}>
         <Fill percent={rings ? 100 : 0} up />
         <Digits of={at} />
-        {h >= 72 && <span><Sign size={18} aria-hidden="true" /> {t(rings ? "alarmStop" : alarm.on ? "alarmOn" : "alarmOff")}</span>}
+        {h >= 72 && <span><Sign size={18} aria-hidden="true" /> {says}</span>}
       </button>
     </section>
   );

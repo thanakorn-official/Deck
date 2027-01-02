@@ -107,7 +107,11 @@ pub enum Show {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         of: Option<Gadget>,
     },
-    Volume,
+    /// How loud a speaker is: the one that was chosen for it, or else the one in use.
+    Volume {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        of: Option<Gadget>,
+    },
     /// Which speaker this PC uses, and the others to choose from, or a key that turns to one of them.
     Output {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -207,7 +211,7 @@ impl Tile {
                 (1..=600).contains(minutes) && at.as_deref().is_none_or(is_time)
             }
             Show::Note { text } => text.chars().count() <= MOST_LETTERS,
-            Show::Mic { of } | Show::Output { of } | Show::Input { of } => of
+            Show::Mic { of } | Show::Volume { of } | Show::Output { of } | Show::Input { of } => of
                 .as_ref()
                 .is_none_or(|of| are_names(&[of.id.clone(), of.name.clone()])),
             Show::System { parts } => (1..=5).contains(&parts.len()),
@@ -474,7 +478,7 @@ fn first_pages(buttons: Vec<Tile>) -> Vec<Page> {
     };
     let mut tiles = vec![
         tile("mic", 2, 2, Show::Mic { of: None }),
-        tile("volume", 1, 2, Show::Volume),
+        tile("volume", 1, 2, Show::Volume { of: None }),
     ];
     tiles.extend(buttons);
     vec![

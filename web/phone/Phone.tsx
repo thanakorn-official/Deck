@@ -7,6 +7,7 @@ import type { Notice } from "../choice";
 import { arrange, isWide, places, type Room, type Swipe } from "../tile";
 import { failures, isFailure } from "../words";
 import { api, deviceName, Refusal, type Layout, type Page, type State } from "./api";
+import { app, type Theme } from "./app";
 import { readyBell } from "./bell";
 import { useDialog } from "./dialog";
 import { buzz, kept } from "./kept";
@@ -17,9 +18,6 @@ import type { Doing } from "./tile";
 import { words, type T } from "./words";
 
 type Trouble = "offline" | "unpaired" | "code";
-/** What Deck's own app for Android offers: android/java/app/noah/deck/Main.java. */
-interface App { awake?(on: boolean): void; theme?(theme: Theme): void; lost?(): void; ready?(): void }
-const app = (window as unknown as { DeckApp?: App }).DeckApp;
 const UNKNOWN: State = { revision: 0, sound: null, devices: null, pc: null, media: null, usage: null, batteries: null, notices: null, programs: null, brightness: null, windows: null };
 
 function useAwake() {
@@ -42,7 +40,6 @@ function useAwake() {
   return [can, on, (value: boolean) => { kept.set("awake", value ? "yes" : "no"); setOn(value); }] as const;
 }
 
-type Theme = "auto" | "light" | "dark";
 function useTheme() {
   const [theme, setTheme] = useState<Theme>(() => { const was = kept.get("theme"); return was === "light" || was === "dark" ? was : "auto"; });
   useEffect(() => { if (theme === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = theme; app?.theme?.(theme); }, [theme]);

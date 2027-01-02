@@ -10,7 +10,7 @@ export type Tile = TileOf<Pressed>;
 export type Page = PageOf<Pressed>;
 /** `version` is that of Deck on the PC, which this page came from, and `now` the time there. */
 export interface Layout { revision: number; version: string; now: number; language: Language; swipe: Swipe; pages: Page[] }
-export interface Sound { volume: number | null; soundMuted: boolean; micMuted: boolean | null; /** Of those that have a key of their own, by their ids, while they can be used. */ mics?: Record<string, boolean> }
+export interface Sound { volume: number | null; soundMuted: boolean; micMuted: boolean | null; /** Of those that have a key of their own, by their ids, while they can be used. */ mics?: Record<string, boolean>; /** The same of speakers. */ speakers?: Record<string, { volume: number; muted: boolean }> }
 export interface Pc { cpu: number; memory: number; gpu: number | null; disk: { used: number; free: number } | null; down: number; up: number; battery: { level: number; charging: boolean } | null }
 /** `art` is the address of the cover. The song was at `position` of its `length` at the time `since`, all in milliseconds. */
 export interface Media { title: string; artist: string; playing: boolean; art: string | null; length: number | null; position: number | null; since: number | null }
@@ -69,8 +69,8 @@ export const api = {
   press: (id: string) => ask("press", { id }),
   /** The one in use, or a certain one. */
   mic: (of?: string) => ask("mic", { of }),
-  speakers: () => ask("speakers", {}),
-  volume: (percent: number) => ask("volume", { percent }),
+  speakers: (of?: string) => ask("speakers", { of }),
+  volume: (percent: number, of?: string) => ask("volume", { percent, of }),
   brightness: (percent: number) => ask("brightness", { percent }),
   turnTo: (id: string) => ask("window", { id }),
   choose: (way: Way, id: string) => ask("device", { way, id }),

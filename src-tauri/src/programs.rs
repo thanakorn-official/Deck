@@ -71,7 +71,9 @@ fn open_files() -> Vec<String> {
                 .iter()
                 .any(|(_, _, exe)| exe.eq_ignore_ascii_case(&name))
             {
-                files.extend(windows_open::file_of(entry.th32ProcessID).map(|file| file.to_lowercase()));
+                files.extend(
+                    windows_open::file_of(entry.th32ProcessID).map(|file| file.to_lowercase()),
+                );
             }
             more = Process32NextW(all, &mut entry);
         }
@@ -139,7 +141,9 @@ mod tests {
     #[test]
     fn a_process_is_known_by_its_file() {
         let me = std::env::current_exe().unwrap();
-        let found = windows_open::file_of(std::process::id()).unwrap().to_lowercase();
+        let found = windows_open::file_of(std::process::id())
+            .unwrap()
+            .to_lowercase();
         assert!(is_among(&[found], &me));
         assert!(!is_among(&[r"c:\other\noah.exe".into()], &me));
     }

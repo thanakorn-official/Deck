@@ -2,11 +2,11 @@
 //! read, and only what is on some page is read at all.
 
 use crate::deck::Deck;
-use noah_kit::apps;
 use crate::media::Player;
 use crate::pc::Meter;
 use crate::programs::NOAH;
-use crate::settings::{Part, Settings, Show};
+use crate::settings::{Gadget, Part, Settings, Show};
+use noah_kit::apps;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
@@ -133,16 +133,17 @@ fn look(deck: &Deck, meter: &mut Meter, slowly: bool, woken: bool) -> Now {
     let shows = |what: fn(&Show) -> bool| shows(&settings, what);
     let mut now = deck.live.now.borrow().clone();
     now.revision = deck.revision();
-    if shows(|show| matches!(show, Show::Mic { .. } | Show::Volume)) {
-        let mics = own_mics(&settings);
-        now.sound = json!(deck.hands.sound(settings.past_mic.as_deref(), &mics));
+    if shows(|show| matches!(show, Show::Mic { .. } | Show::Volume { .. })) {
+        let (mics, speakers) = (own_mics(&settings), own_speakers(&settings));
+        let past = settings.past_mic.as_deref();
+        now.sound = json!(deck.hands.sound(past, &mics, &speakers));
     }
     if slowly || woken {
-        // The volume offers the other speakers as well, and the switch of the microphone says its name.
+        // The volume and the switch of the microphone say the names of theirs.
         if shows(|show| {
             matches!(
                 show,
-                Show::Mic { .. } | Show::Volume | Show::Output { .. } | Show::Input { .. }
+                Show::Mic { .. } | Show::Volume { .. } | Show::Output { .. } | Show::Input { .. }
             )
         }) {
             now.devices = json!(deck.hands.devices());
@@ -187,18 +188,31 @@ fn look(deck: &Deck, meter: &mut Meter, slowly: bool, woken: bool) -> Now {
     now
 }
 
+/// The ids of what tiles belong to, each of them once.
+fn owned(settings: &Settings, of: fn(&Show) -> Option<&Gadget>) -> Vec<String> {
+    let tiles = settings.pages.iter().flat_map(|page| &page.tiles);
+    let mut ids: Vec<String> = (tiles.filter_map(|tile| of(&tile.show)))
+        .map(|gadget| gadget.id.clone())
+        .collect();
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
 /// The microphones that have a switch of their own.
 pub fn own_mics(settings: &Settings) -> Vec<String> {
-    let tiles = settings.pages.iter().flat_map(|page| &page.tiles);
-    let mut mics: Vec<String> = tiles
-        .filter_map(|tile| match &tile.show {
-            Show::Mic { of: Some(of) } => Some(of.id.clone()),
-            _ => None,
-        })
-        .collect();
-    mics.sort();
-    mics.dedup();
-    mics
+    owned(settings, |show| match show {
+        Show::Mic { of } => of.as_ref(),
+        _ => None,
+    })
+}
+
+/// The speakers that have a volume of their own.
+pub fn own_speakers(settings: &Settings) -> Vec<String> {
+    owned(settings, |show| match show {
+        Show::Volume { of } => of.as_ref(),
+        _ => None,
+    })
 }
 
 fn windows(deck: &Deck) -> Value {

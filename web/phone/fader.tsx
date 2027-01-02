@@ -1,8 +1,8 @@
 /** What is set by sliding a finger over its tile: the sound of the PC, and how bright its screen is. */
 import { Minus, Plus, Sun, type Icon } from "@noah/ui/signs";
-import { memo, useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { api } from "./api";
-import { Fill, meets, within, type Hue, type Inside } from "./figures";
+import { Fill, meets, widthOf, within, type Hue, type Inside } from "./figures";
 import { buzz } from "./kept";
 import type { Common } from "./tile";
 
@@ -63,22 +63,22 @@ function Step({ name, sign: Sign, change, dragged }: { name: string; sign: Icon;
 
 /** All of it takes the finger. The level follows it from where it was, so that a touch at the top is never suddenly loud
     or bright. */
-export function Fader({ name, less, more, level, set, says, lying, hue, long, across, style, children }: {
+export function Fader({ name, less, more, level, set, says, lying, hue, long, across, under = "", children }: {
   name: string; less: string; more: string; level: number | null; set: (percent: number) => void;
   /** What is to be known besides the level. */
   says?: string | undefined;
-  lying: boolean; hue: Hue; /** The pixels from empty to full, and across. */ long: number; across: number; style?: CSSProperties; children: ReactNode;
+  lying: boolean; hue: Hue; /** The pixels from empty to full, and across. */ long: number; across: number; /** What is written below the figure. */ under?: string | undefined; children: ReactNode;
 }) {
   const drag = useRef<{ x: number; y: number; from: number; on: boolean } | null>(null);
   const dragged = useRef(false);
   // The edge of the level leaves out its own figure, as tiles.css places that.
   const mark = (share: number) => within(20, share, 44);
   const through = lying
-    ? meets(((level ?? 0) / 100) * long, [20, 32 + mark(across * 0.3) + within(24, across * 0.42, 80) * 1.25])
-    : meets((1 - (level ?? 0) / 100) * long, [long * 0.06, long * 0.06 + mark(Math.min(across * 0.24, long * 0.18)) + within(24, Math.min(across * 0.36, long * 0.22), 80) * 1.15]);
+    ? meets(((level ?? 0) / 100) * long, [20, Math.max(32 + mark(across * 0.3) + within(24, across * 0.42, 80) * 1.25, under ? 66 + widthOf(under) * within(14, across * 0.13, 20) : 0)])
+    : meets((1 - (level ?? 0) / 100) * long, [long * 0.06, long * 0.06 + mark(Math.min(across * 0.24, long * 0.18)) + within(24, Math.min(across * 0.36, long * 0.22), 80) * 1.15 + (under ? 48 : 0)]);
   const by = (step: number) => () => { if (level !== null) set(level + step); };
   return (
-    <div className="fader" data-hue={hue} data-lying={lying ? "" : undefined} style={style}
+    <div className="fader" data-hue={hue} data-lying={lying ? "" : undefined}
       onPointerDown={(event) => { dragged.current = false; if (level !== null && !event.button) drag.current = { x: event.clientX, y: event.clientY, from: level, on: false }; }}
       onPointerMove={(event) => {
         const start = drag.current;
