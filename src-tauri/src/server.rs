@@ -345,6 +345,7 @@ async fn video(
         }
         Standing::Covered => "covered",
         Standing::Still => "still",
+        Standing::Dark => "dark",
         Standing::Fine => "fine",
     };
     if !new {

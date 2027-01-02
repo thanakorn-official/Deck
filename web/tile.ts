@@ -129,19 +129,35 @@ export function arrange(tiles: readonly Placed[], room: Room, chosen: Shape = {}
 /** How long that many cells are, with the gaps between them. */
 export const span = (count: number, cell: number, gap: number): number => count * cell + (count - 1) * gap;
 
-/** The size a tile gets when one of its edges is pulled this far, in the pixels of the screen. */
-export function pulled(kind: Kind, from: Size, by: { x: number; y: number }, grid: Grid): Size | null {
+/** The sides and corners of a tile, as on a map. */
+export const EDGES = ["n", "s", "w", "e", "nw", "ne", "sw", "se"] as const;
+export type Edge = (typeof EDGES)[number];
+
+/** Where a tile lies when one of its edges is pulled this far, in the pixels of the screen; the other edges stay. To the
+    right and down it may leave the grid, which grows with it. `now` is where it lies so far: a side that can go no
+    further stays there, and the other one still follows. */
+export function pulled(kind: Kind, from: Box, edge: Edge, by: { x: number; y: number }, grid: Grid, now: Box = from): Box {
   const cells = (count: number, cell: number, far: number, most: number) =>
     Math.min(most, Math.max(1, Math.round((span(count, cell, grid.gap) + far + grid.gap) / (cell + grid.gap))));
-  const size = { w: cells(from.w, grid.w, by.x, grid.columns), h: cells(from.h, grid.h, by.y, HIGHEST) };
-  return canBe(kind, size) ? size : null;
+  const [left, right, up, down] = [edge.includes("w"), edge.includes("e"), edge.includes("n"), edge.includes("s")];
+  const w = left ? cells(from.w, grid.w, -by.x, from.x + from.w) : right ? cells(from.w, grid.w, by.x, COLUMNS.most - from.x) : from.w;
+  const h = up ? cells(from.h, grid.h, -by.y, Math.min(HIGHEST, from.y + from.h)) : down ? cells(from.h, grid.h, by.y, Math.min(HIGHEST, ROWS.most - from.y)) : from.h;
+  const size = [{ w, h }, { w, h: now.h }, { w: now.w, h }].find((size) => canBe(kind, size)) ?? { w: now.w, h: now.h };
+  return { x: left ? from.x + from.w - size.w : from.x, y: up ? from.y + from.h - size.h : from.y, ...size };
 }
 
-/** The cell a tile lands in when its corner is dropped here, in the pixels of the screen, all of it inside the grid. */
-export function landing(corner: { x: number; y: number }, size: Size, grid: Grid): Box {
+/** How many columns there are once something lies there. */
+export const across = (grid: Grid, box: Box): number => Math.max(grid.columns, box.x + box.w);
+
+/** The cell a tile lands in when its corner is dropped here, in the pixels of the screen, all of it inside the grid. One
+    that `grows` may hang over the right or the lower edge, and the grid gets one more column or row. */
+export function landing(corner: { x: number; y: number }, size: Size, grid: Grid, grows = false): Box {
   const w = Math.min(size.w, grid.columns);
   const cell = (far: number, one: number, most: number) => Math.min(Math.max(0, most), Math.max(0, Math.round(far / (one + grid.gap))));
-  return { x: cell(corner.x, grid.w, grid.columns - w), y: cell(corner.y, grid.h, Math.max(grid.rows, size.h) - size.h), w, h: size.h };
+  const more = grows ? 1 : 0;
+  const columns = Math.max(grid.columns, Math.min(COLUMNS.most, grid.columns + more));
+  const rows = Math.max(grid.rows, size.h, Math.min(ROWS.most, grid.rows + more));
+  return { x: cell(corner.x, grid.w, columns - w), y: cell(corner.y, grid.h, rows - size.h), w, h: size.h };
 }
 
 /** The largest size of its kind that is free with its corner in this cell, so that a new one goes where it was asked for. */

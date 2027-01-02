@@ -18,9 +18,9 @@ html, body, #root { height: 100%; }
 
 /* A page is known by its map: where things lie, in the colours they have there. */
 .pages { flex: 1 1 240px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1); }
-.page-tab { display: flex; align-items: center; border-radius: var(--r-control); color: var(--ink-2); }
+.page-tab { position: relative; display: flex; align-items: center; border-radius: var(--r-control); color: var(--ink-2); }
 .page-tab > button:first-child { min-height: 48px; padding: var(--s-1) var(--s-3) var(--s-1) var(--s-2); border: 0; border-radius: inherit; background: none; color: inherit; font: 700 var(--t-md)/1.4 var(--font-display); display: flex; align-items: center; gap: var(--s-2); cursor: pointer; touch-action: none; }
-.page-tab > .ui-button { margin: 0 6px 0 -6px; }
+.page-tab > .bin { --size: 24px; top: -7px; right: -7px; } .page-tab:is(:hover, :focus-within) > .bin { opacity: 1; }
 .page-tab:not([data-open]):hover, .page-tab[data-over] { background: var(--hover); color: var(--ink); }
 .page-tab[data-open] { background: var(--wash); color: var(--ink); }
 .page-tab[data-open] > button:first-child { cursor: default; }
@@ -40,7 +40,7 @@ html, body, #root { height: 100%; }
 .stage { min-height: 0; display: grid; place-items: center; overflow: hidden; padding-bottom: 7px; }
 .device { --rim: light-dark(#2a2d31, #30343a); position: relative; box-sizing: content-box; padding: 10px; border: 9px solid var(--rim); border-radius: calc(var(--soft) + 19px); background: var(--ground); box-shadow: 0 7px 0 light-dark(#9a9fa6, #08090a); overflow: hidden; }
 .device > ul { position: relative; height: 100%; overflow: hidden auto; scrollbar-width: none; }
-.device > ul > li { position: absolute; border-radius: var(--soft); }
+.device > ul > li { position: absolute; border-radius: var(--soft); container-type: size; }
 /* The others move aside while something is over the page. */
 .device[data-moving] > ul > li:not(.hole) { transition: left 160ms ease-out, top 160ms ease-out; }
 .look { position: absolute; top: 0; left: 0; display: flex; transform-origin: 0 0; pointer-events: none; text-align: center; }
@@ -68,19 +68,25 @@ html, body, #root { height: 100%; }
 .tile:hover { border-color: var(--edge); }
 .tile[aria-pressed="true"], .device li[data-pulled] > .tile { border-color: var(--accent); }
 /* The way to be rid of a widget, on the widget itself. */
-.bin { position: absolute; top: 3px; left: 3px; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: var(--cut); color: #fff; display: grid; place-items: center; cursor: pointer; opacity: 0; transition: opacity var(--quick); }
+.bin { --size: clamp(20px, 34cqmin, 30px); position: absolute; top: min(10px, 9cqmin); right: min(10px, 9cqmin); z-index: 1; width: var(--size); height: var(--size); padding: 0; border: 0; border-radius: 50%; background: var(--cut); color: #fff; display: grid; place-items: center; cursor: pointer; opacity: 0; transition: opacity var(--quick); }
+.bin > svg { width: 54%; height: 54%; } .bin:hover { background: var(--danger); color: var(--surface); }
 .device li:is(:hover, :focus-within, [data-chosen]) > .bin { opacity: 1; }
 .device li[data-pulled] > .bin, [data-moving] .bin { opacity: 0; }
 /* The edges to pull: wider than they look, and over the widget, since the gaps can be narrow. */
 .grip { position: absolute; touch-action: none; }
 .grip::after { content: ""; position: absolute; border-radius: 3px; background: var(--accent); opacity: 0; transition: opacity var(--quick); }
 .device:not([data-moving]) li:is(:hover, :focus-within, [data-chosen]) > .grip::after, .device li[data-pulled] > .grip::after { opacity: 1; }
-.grip[data-edge="e"] { inset: 0 -5px 12px auto; width: 15px; cursor: ew-resize; }
-.grip[data-edge="e"]::after { right: 4px; top: calc(50% + 6px); width: 4px; height: min(28px, 50%); transform: translateY(-50%); }
-.grip[data-edge="s"] { inset: auto 12px -5px 0; height: 15px; cursor: ns-resize; }
-.grip[data-edge="s"]::after { bottom: 4px; left: calc(50% + 6px); height: 4px; width: min(28px, 50%); transform: translateX(-50%); }
-.grip[data-edge="se"] { right: -5px; bottom: -5px; width: 19px; height: 19px; cursor: nwse-resize; }
-.grip[data-edge="se"]::after { right: 4px; bottom: 4px; width: 11px; height: 11px; border-radius: 0 0 var(--soft) 0; background: none; border: solid var(--accent); border-width: 0 4px 4px 0; }
+.grip:is([data-edge="e"], [data-edge="w"]) { top: 12px; bottom: 12px; width: 15px; cursor: ew-resize; }
+.grip:is([data-edge="n"], [data-edge="s"]) { left: 12px; right: 12px; height: 15px; cursor: ns-resize; }
+.grip:is([data-edge="nw"], [data-edge="se"]) { width: 19px; height: 19px; cursor: nwse-resize; }
+.grip:is([data-edge="ne"], [data-edge="sw"]) { width: 19px; height: 19px; cursor: nesw-resize; }
+.grip[data-edge*="n"] { top: -5px; } .grip[data-edge*="s"] { bottom: -5px; } .grip[data-edge*="w"] { left: -5px; } .grip[data-edge$="e"] { right: -5px; }
+.grip:is([data-edge="e"], [data-edge="w"])::after { top: 50%; width: 4px; height: min(28px, 60%); transform: translateY(-50%); }
+.grip:is([data-edge="n"], [data-edge="s"])::after { left: 50%; height: 4px; width: min(28px, 60%); transform: translateX(-50%); }
+.grip[data-edge*="n"]::after { top: 4px; } .grip[data-edge*="s"]::after { bottom: 4px; } .grip[data-edge*="w"]::after { left: 4px; } .grip[data-edge$="e"]::after { right: 4px; }
+.grip:is([data-edge="nw"], [data-edge="ne"], [data-edge="sw"], [data-edge="se"])::after { width: 11px; height: 11px; border-radius: 0; background: none; border: 0 solid var(--accent); }
+.grip[data-edge="nw"]::after { border-width: 4px 0 0 4px; border-top-left-radius: var(--soft); } .grip[data-edge="ne"]::after { border-width: 4px 4px 0 0; border-top-right-radius: var(--soft); }
+.grip[data-edge="sw"]::after { border-width: 0 0 4px 4px; border-bottom-left-radius: var(--soft); } .grip[data-edge="se"]::after { border-width: 0 4px 4px 0; border-bottom-right-radius: var(--soft); }
 .size { position: absolute; right: 8px; top: 6px; padding: 1px 8px; border-radius: 7px; color: var(--accent-ink); background: var(--accent); font: 700 var(--t-sm)/1.5 var(--font-display); pointer-events: none; }
 /* What is carried off the page can be dropped anywhere on the sheet beside it. */
 .bin-here { position: fixed; z-index: 9; border-radius: var(--r-sheet); background: color-mix(in oklab, var(--raised) 95%, transparent); font: 700 var(--t-lg)/1.5 var(--font-display); display: grid; place-content: center; justify-items: center; gap: var(--s-3); padding: var(--s-6); text-align: center; text-wrap: balance; }

@@ -6,7 +6,10 @@ use noah_kit::windows_open::{self, Window};
 use std::path::Path;
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
-use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongPtrW, WS_EX_TOPMOST};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GWL_EXSTYLE, GetWindowLongPtrW, HWND_BOTTOM, SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos, ShowWindowAsync, WS_EX_TOPMOST,
+};
 
 /// Titles are compared as far as this: a browser may cut a long one off.
 const TITLE: usize = 80;
@@ -82,6 +85,17 @@ fn is_titled(window: &str, title: &str) -> bool {
 
 pub fn handle(window: &Window) -> HWND {
     HWND(usize::from_str_radix(&window.id, 16).unwrap_or_default() as _)
+}
+
+/// Takes a minimized window out of the taskbar and puts it below all others, as large as it was. Whoever works on this PC
+/// goes on in the window in front.
+pub fn bring_behind(window: &Window) -> bool {
+    let order = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
+    // SAFETY: plain calls that do not wait for the other program; a window that is gone is an error and nothing worse.
+    unsafe {
+        let _ = ShowWindowAsync(handle(window), SW_SHOWNOACTIVATE);
+        SetWindowPos(handle(window), Some(HWND_BOTTOM), 0, 0, 0, 0, order).is_ok()
+    }
 }
 
 fn is_above(window: &Window) -> bool {

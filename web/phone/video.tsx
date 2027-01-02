@@ -12,7 +12,9 @@ import type { Common } from "./tile";
 import type { T } from "./words";
 
 /** `waiting` until the first picture is here; the PC says the rest. */
-type Standing = "waiting" | "fine" | "covered" | "still" | "none" | "small" | "shut";
+type Standing = "waiting" | "fine" | "covered" | "still" | "dark" | "none" | "small" | "shut";
+/** Whether there is a picture worth a look; else the cover of what plays stands in for it. */
+const isSeen = (standing: Standing) => standing === "fine" || standing === "covered" || standing === "still";
 interface Wanted { w: number; h: number; window: string | null; whole: boolean }
 
 /** So many are asked for at a time, which leaves room for what else this page asks. On a tablet the way and the unpacking of a picture take longer than it is shown. */
@@ -133,6 +135,7 @@ function Theatre({ media, windows, window, whole, t, run, onWindow, onWhole, onC
   const [choosing, setChoosing] = useState(false);
   const plays = media?.playing ?? false;
   const fine = standing === "fine";
+  const seen = isSeen(standing);
   useEffect(() => {
     setBare(false);
     // There is something to do while it does not play.
@@ -147,7 +150,8 @@ function Theatre({ media, windows, window, whole, t, run, onWindow, onWhole, onC
   return (
     <div className="film" data-bare={bare ? "" : undefined}>
       <button type="button" className="screen" aria-label={t(bare ? "videoControls" : "videoHide")} onClick={() => { if (choosing) setChoosing(false); else if (bare) touch(); else if (fine) setBare(true); }}>
-        <canvas ref={canvas} hidden={standing === "none" || standing === "small" || standing === "shut"} />
+        {!seen && !window && media?.art && <img className="cover" src={media.art} alt="" />}
+        <canvas ref={canvas} hidden={!seen} />
       </button>
       <header><strong>{title || t("video")}</strong><IconButton name={t("close")} icon={X} onClick={onClose} /></header>
       {!fine && <Trouble standing={standing} away={away} t={t} run={run} full />}
@@ -183,7 +187,7 @@ function Trouble({ standing, away, t, run, full = false }: { standing: Exclude<S
     <div className="off" aria-busy={standing === "waiting"}>
       <Tv aria-hidden="true" />
       <span>{t(`video.${standing}`)}</span>
-      {full && (standing === "none" || standing === "shut") && <small>{t(`videoHint.${standing}`)}</small>}
+      {full && (standing === "none" || standing === "shut" || standing === "dark") && <small>{t(`videoHint.${standing}`)}</small>}
       {full && standing === "small" && away && <Button onClick={() => { buzz(15); run(api.turnTo(away)); }}>{t("videoUp")}</Button>}
     </div>
   );
@@ -203,11 +207,13 @@ export const Video = memo(function Video({ media, windows, asleep, t, run, w, h 
   const { standing, away } = usePictures(canvas, { w: sharp(w), h: sharp(h), window, whole }, seen && !large && !asleep);
   const shut = useCallback(() => setLarge(false), []);
   const name = window ? all.find((one) => one.id === window)?.title : media?.title;
-  const shows = standing !== "none" && standing !== "small" && standing !== "shut" && standing !== "waiting";
+  const shows = isSeen(standing);
+  const cover = !asleep && !shows && !window ? media?.art : undefined;
   const paused = shows && !window && media !== null && !media.playing;
   return (
-    <div ref={box} className="video" data-shows={shows || asleep ? "" : undefined}>
+    <div ref={box} className="video" data-shows={shows || asleep || cover ? "" : undefined}>
       <button type="button" aria-label={`${t("video")} ${name ?? ""} ${t("videoLarge")}`} onClick={() => { buzz(15); setLarge(true); open(); }}>
+        {cover && <img className="cover" src={cover} alt="" />}
         {asleep ? media?.art && <img src={media.art} alt="" /> : <canvas ref={canvas} hidden={!shows} />}
         {asleep ? <Play className="sign" aria-hidden="true" /> : standing !== "fine" && (!shows || w >= widthOf(t(`video.${standing}`)) * 15 + 40) && <Trouble standing={standing} away={away} t={t} run={run} />}
         {paused && <Play className="sign" aria-hidden="true" />}

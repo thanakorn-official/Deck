@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { arrange, canBe, gapFor, joined, KINDS, landing, landingNew, places, pulled, settle, sizeAt, SIZES } from "./tile";
+import { across, arrange, canBe, EDGES, gapFor, joined, KINDS, landing, landingNew, places, pulled, settle, sizeAt, SIZES } from "./tile";
 
 const one = { w: 1, h: 1 };
 /** The first page of a new Deck: 15 cells. */
@@ -52,14 +52,50 @@ test("a new tile of every kind has a size that it can have", () => {
   for (const kind of KINDS) for (const [w, h] of SIZES[kind]) expect(w <= 3 && canBe(kind, { w, h })).toBe(true);
 });
 
+const field = { columns: 5, rows: 4, w: 100, h: 80, gap: 10 };
+
 test("an edge that is pulled past half a cell makes the tile a cell larger", () => {
-  const grid = { columns: 5, rows: 4, w: 100, h: 80, gap: 10 };
-  expect(pulled("button", one, { x: 50, y: 0 }, grid)).toEqual({ w: 1, h: 1 });
-  expect(pulled("button", one, { x: 60, y: 130 }, grid)).toEqual({ w: 2, h: 2 });
-  expect(pulled("button", { w: 3, h: 2 }, { x: -900, y: 0 }, grid)).toEqual({ w: 1, h: 2 });
-  expect(pulled("button", one, { x: 9000, y: 9000 }, grid)).toEqual({ w: 5, h: 8 });
-  // Too narrow to read.
-  expect(pulled("clock", { w: 2, h: 1 }, { x: -110, y: 0 }, grid)).toBeNull();
+  const at = { x: 1, y: 1, ...one };
+  expect(pulled("button", at, "se", { x: 50, y: 0 }, field)).toEqual(at);
+  expect(pulled("button", at, "se", { x: 60, y: 130 }, field)).toEqual({ x: 1, y: 1, w: 2, h: 2 });
+  expect(pulled("button", { ...at, w: 3, h: 2 }, "e", { x: -900, y: 0 }, field)).toEqual({ x: 1, y: 1, w: 1, h: 2 });
+  // A side takes nothing from the way across it.
+  expect(pulled("button", at, "e", { x: 110, y: 900 }, field)).toEqual({ x: 1, y: 1, w: 2, h: 1 });
+  // Too narrow to read; the height still follows.
+  const clock = { x: 0, y: 0, w: 2, h: 1 };
+  expect(pulled("clock", clock, "e", { x: -110, y: 0 }, field)).toEqual(clock);
+  expect(pulled("clock", clock, "se", { x: -110, y: 90 }, field)).toEqual({ ...clock, h: 2 });
+});
+
+test("the edges on the left and above are pulled as well, and the others stay where they are", () => {
+  const at = { x: 2, y: 2, w: 2, h: 2 };
+  expect(pulled("button", at, "w", { x: -110, y: 0 }, field)).toEqual({ x: 1, y: 2, w: 3, h: 2 });
+  expect(pulled("button", at, "n", { x: 0, y: 90 }, field)).toEqual({ x: 2, y: 3, w: 2, h: 1 });
+  expect(pulled("button", at, "nw", { x: -9000, y: -9000 }, field)).toEqual({ x: 0, y: 0, w: 4, h: 4 });
+  expect(pulled("button", at, "ne", { x: 110, y: -90 }, field)).toEqual({ x: 2, y: 1, w: 3, h: 3 });
+  for (const edge of EDGES) {
+    for (const far of [-9000, -60, 0, 60, 9000]) {
+      const { x, y, w, h } = pulled("video", { x: 1, y: 1, w: 3, h: 2 }, edge, { x: far, y: far }, field);
+      expect(canBe("video", { w, h })).toBe(true);
+      expect(x >= 0 && y >= 0 && x + w <= 12 && y + h <= 16).toBe(true);
+      if (!edge.includes("w")) expect(x).toBe(1); else expect(x + w).toBe(4);
+      if (!edge.includes("n")) expect(y).toBe(1); else expect(y + h).toBe(3);
+    }
+  }
+});
+
+test("to the right and down the grid grows with what is pulled or carried over its edge", () => {
+  const corner = { x: 4, y: 3, ...one };
+  const wider = pulled("button", corner, "se", { x: 110, y: 90 }, field);
+  expect(wider).toEqual({ x: 4, y: 3, w: 2, h: 2 });
+  expect(across(field, wider)).toBe(6);
+  expect(across(field, corner)).toBe(5);
+  expect(pulled("button", corner, "se", { x: 9000, y: 9000 }, field)).toEqual({ x: 4, y: 3, w: 8, h: 8 });
+  // Half of it hangs over the edge, then all of it; it is one more at a time.
+  expect(landing({ x: 4.4 * 110, y: 0 }, one, field, true).x).toBe(4);
+  expect(landing({ x: 4.6 * 110, y: 3.6 * 90 }, one, field, true)).toEqual({ x: 5, y: 4, ...one });
+  expect(landing({ x: 9000, y: 9000 }, { w: 2, h: 2 }, field, true)).toEqual({ x: 4, y: 3, w: 2, h: 2 });
+  expect(landing({ x: 9000, y: 9000 }, one, { ...field, columns: 12, rows: 16 }, true)).toEqual({ x: 11, y: 15, ...one });
 });
 
 test("a tile stays in the cell it was put in, and the rest fill the gaps", () => {

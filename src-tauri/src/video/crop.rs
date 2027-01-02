@@ -14,6 +14,8 @@ const LONG: u32 = 100;
 /// So much of the window a video covers at least, and so much when only its moving shows it: a face in it moves too.
 const LEAST: f32 = 0.06;
 const LEAST_MOVING: f32 = 0.1;
+/// What changes so much of the window at once is mostly another page, and not the video.
+const PAGE: f32 = 0.7;
 
 /// In cells or in pixels, from the top left corner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +42,12 @@ impl Area {
 
     pub fn size(&self) -> usize {
         self.w * self.h
+    }
+
+    /// As wide for its height as nearly every video on a page, give or take a cell.
+    fn is_shaped_like_a_video(&self) -> bool {
+        let wide = self.w as f32 / self.h as f32;
+        (1.65..1.92).contains(&wide)
     }
 
     fn has(&self, x: usize, y: usize) -> bool {
@@ -89,6 +97,8 @@ pub struct Finder {
     looks: u32,
     /// A place that changed all at once, as a video does when the scene changes.
     scene: Option<Area>,
+    /// The last one that was as large as a page.
+    page: Option<Area>,
     /// What moved on, and for how many looks it has done so.
     going: Option<(Area, u32)>,
     found: Option<Area>,
@@ -104,6 +114,7 @@ impl Finder {
             last: vec![0; across * down],
             looks: 0,
             scene: None,
+            page: None,
             going: None,
             found: None,
         }
@@ -149,9 +160,15 @@ impl Finder {
             .scene
             .replace(scene)
             .is_some_and(|before| before.is_near(&scene, 1));
+        // A video that fills the window does it again. Until then all of the window is shown anyway.
+        let another_page = self.is_a_page(&scene)
+            && !(self.page.replace(scene)).is_some_and(|before| before.is_near(&scene, 1));
         self.found = match self.found {
+            found if another_page => found,
             None => Some(scene),
             Some(found) if found.is_near(&scene, 1) => Some(found),
+            // Another page again, around what was the video.
+            Some(found) if self.is_a_page(&scene) && found.is_shaped_like_a_video() => Some(found),
             // Rather too much of the page than a part of the video.
             Some(found) if scene.holds(&found) => Some(scene),
             Some(found) if !twice => Some(found),
@@ -159,6 +176,10 @@ impl Finder {
             Some(found) if self.is_still_around(&scene, &found) => Some(scene),
             Some(found) => Some(found),
         };
+    }
+
+    fn is_a_page(&self, area: &Area) -> bool {
+        area.size() as f32 >= PAGE * (self.across * self.down) as f32
     }
 
     /// Whether nothing else has moved in `found` for long.
@@ -187,9 +208,15 @@ impl Finder {
             self.going = None;
             return;
         };
-        let known = self.found.is_some_and(|found| found.holds(&area));
-        if known {
+        if let Some(found) = self.found.filter(|found| found.holds(&area)) {
             self.going = None;
+            // A page was taken for the video.
+            if self.is_a_page(&found)
+                && area.is_shaped_like_a_video()
+                && self.is_still_around(&area, &found)
+            {
+                self.found = Some(area);
+            }
             return;
         }
         let looks = match self.going {
@@ -401,6 +428,86 @@ mod tests {
             found = finder.look(&cells);
         }
         assert_eq!(found, Some(moved));
+    }
+
+    const WHOLE: Area = Area {
+        x: 0,
+        y: 8,
+        w: ACROSS,
+        h: DOWN - 8,
+    };
+
+    /// As on a real page: the video is dark at its sides, and never changes all at once.
+    fn play_dark(cells: &mut [u8], step: usize) {
+        page(cells, VIDEO, |x, y| {
+            let lit = (x * 7 + y * 5) % 10 < 7;
+            if lit {
+                ((x * 7 + y * 3 + step * 30) % 200) as u8
+            } else {
+                0
+            }
+        });
+    }
+
+    #[test]
+    fn a_page_that_opens_is_not_taken_for_the_video_on_it() {
+        let mut finder = Finder::new(ACROSS, DOWN);
+        let mut cells = blank();
+        finder.look(&cells);
+        page(&mut cells, WHOLE, |x, y| ((x + y) % 90) as u8);
+        assert_eq!(finder.look(&cells), None);
+        let mut found = None;
+        for step in 0..12 {
+            play_dark(&mut cells, step);
+            found = finder.look(&cells);
+        }
+        assert_eq!(found, Some(VIDEO));
+        // Nor is the next one.
+        page(&mut cells, WHOLE, |x, y| ((x * y) % 90) as u8);
+        assert_eq!(finder.look(&cells), Some(VIDEO));
+    }
+
+    #[test]
+    fn a_page_that_was_taken_for_the_video_is_given_up() {
+        let mut finder = Finder::new(ACROSS, DOWN);
+        let mut cells = blank();
+        finder.look(&cells);
+        for step in 0..2 {
+            page(&mut cells, WHOLE, |x, y| ((x + y + step * 40) % 90) as u8);
+            finder.look(&cells);
+        }
+        assert_eq!(finder.found, Some(WHOLE));
+        for step in 0..120 {
+            play_dark(&mut cells, step);
+            finder.look(&cells);
+        }
+        assert_eq!(finder.found, Some(VIDEO));
+    }
+
+    #[test]
+    fn a_video_that_fills_the_window_is_shown_whole() {
+        let mut finder = Finder::new(ACROSS, DOWN);
+        let all = Area {
+            x: 0,
+            y: 0,
+            w: ACROSS,
+            h: DOWN,
+        };
+        let face = Area {
+            x: 60,
+            y: 20,
+            w: 50,
+            h: 50,
+        };
+        let mut cells = blank();
+        for step in 0..400usize {
+            if step % 30 == 0 {
+                page(&mut cells, all, |x, y| ((x + y + step) % 200) as u8);
+            }
+            page(&mut cells, face, |_, _| (step * 50 % 230) as u8);
+            let found = finder.look(&cells);
+            assert!(step < 60 || found == Some(all), "{step} {found:?}");
+        }
     }
 
     #[test]

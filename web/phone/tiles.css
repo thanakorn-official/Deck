@@ -32,10 +32,10 @@
 .cap:active:not(:disabled) { transform: translateY(calc(var(--deep) - 1px)); box-shadow: inset 0 1px 0 var(--cap-lit), 0 1px 0 var(--cap-side); }
 
 .key { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--h) * 0.05); }
-.key > span:last-child { max-width: 100%; padding: 0 2px; font: 700 clamp(13px, min(calc(var(--w) * 0.125), calc(var(--h) * 0.145)), 22px)/1.45 var(--font-display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.key > span:last-child { max-width: 100%; padding: 0 2px; font: 700 clamp(14px, min(calc(var(--w) * 0.125), calc(var(--h) * 0.145)), 22px)/1.45 var(--font-display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .key > svg, .key > img, .key > .ui-moai { flex: none; }
 .key[data-beside] { flex-direction: row; justify-content: flex-start; gap: 14px; padding: 4px 18px; }
-.key[data-beside] > span:last-child { font-size: clamp(15px, calc(var(--h) * 0.21), 24px); }
+.key[data-beside] > span:last-child { font-size: clamp(16px, calc(var(--h) * 0.21), 24px); }
 img.logo { border-radius: 22%; object-fit: contain; } span.logo { flex: none; display: grid; place-items: center; }
 
 /* ---- What fills a tile. It is moved and not made longer, which costs old tablets nothing. */
@@ -49,10 +49,10 @@ img.logo { border-radius: 22%; object-fit: contain; } span.logo { flex: none; di
 /* One figure */
 .tank { width: 100%; height: 100%; padding: clamp(8px, calc(var(--h) * 0.1), 20px) clamp(11px, calc(var(--w) * 0.1), 24px); border-radius: var(--corner); background: var(--raised); display: flex; flex-direction: column; text-align: left; }
 .tank[data-low][data-up] { justify-content: flex-end; }
-.tank .named { font-weight: 600; font-size: clamp(13px, min(calc(var(--h) * 0.135), calc(var(--w) * 0.13)), 21px); line-height: 1.4; }
+.tank .named { font-weight: 600; font-size: clamp(14px, min(calc(var(--h) * 0.135), calc(var(--w) * 0.13)), 21px); line-height: 1.4; }
 .tank strong { font-weight: 800; font-size: clamp(26px, min(calc(var(--w) * 0.33), calc(var(--h) * 0.42)), 104px); line-height: 1.12; }
 .tank strong small, .band b small { font-size: 0.56em; font-weight: 700; margin-left: 0.06em; }
-.tank .note { font-size: clamp(13px, calc(var(--h) * 0.07), 18px); }
+.tank .note { font-size: clamp(14px, calc(var(--h) * 0.07), 18px); }
 .tank:not([data-up]) { flex-direction: row; align-items: center; } .tank:not([data-up]) { gap: 14px; } .tank:not([data-up]) strong { order: 1; margin-left: auto; font-size: clamp(24px, calc(var(--h) * 0.42), 72px); }
 /* A battery has its pole. */
 .cell { position: relative; padding-top: 6px; } .cell::before { content: ""; position: absolute; top: 0; left: 50%; width: clamp(26px, calc(var(--w) * 0.28), 64px); height: 9px; margin-left: calc(clamp(26px, calc(var(--w) * 0.28), 64px) / -2); border-radius: 5px 5px 0 0; background: var(--raised); }
@@ -78,8 +78,8 @@ img.logo { border-radius: 22%; object-fit: contain; } span.logo { flex: none; di
 .front { flex: 1 1 0; min-height: 40%; width: 100%; padding: var(--top) 8px 0; border-radius: inherit; background: var(--face); box-shadow: inset 0 var(--top) 0 var(--lit), 0 calc(var(--deep) - var(--down)) 0 var(--below); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; transition: background 160ms, box-shadow 90ms ease-out; }
 .front > svg { flex: none; width: auto; height: calc(var(--h) * 0.4); }
 .front > span { min-width: 0; max-width: 100%; display: grid; }
-.front strong { font-weight: 800; font-size: clamp(14px, min(calc(var(--w) * 0.1), calc(var(--h) * 0.14)), 38px); line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
-.front small { font-size: clamp(13px, min(calc(var(--w) * 0.06), calc(var(--h) * 0.085)), 19px); line-height: 1.35; }
+.front strong { font-weight: 800; font-size: clamp(15px, min(calc(var(--w) * 0.1), calc(var(--h) * 0.14)), 38px); line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.front small { font-size: clamp(14px, min(calc(var(--w) * 0.06), calc(var(--h) * 0.085)), 19px); line-height: 1.35; }
 .mic[data-flat] > .front { flex-direction: row; gap: 14px; }
 
 /* ---- The fader: all of it takes the finger */
@@ -95,7 +95,7 @@ img.logo { border-radius: 22%; object-fit: contain; } span.logo { flex: none; di
 .head { position: relative; z-index: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; padding: calc(var(--h) * 0.06) 6px 0; pointer-events: none; } .head > button { pointer-events: auto; }
 .fader[data-lying] > .head { flex: 1; align-items: flex-start; justify-content: center; padding: 0 0 0 20px; }
 /* Whose sound it is, in the card and not below it */
-.whose { min-width: 0; max-width: 100%; display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: clamp(14px, calc(var(--w) * 0.115), 20px); line-height: 1.3; } .fader[data-lying] .whose { font-size: clamp(14px, calc(var(--h) * 0.13), 20px); }
+.whose { min-width: 0; max-width: 100%; display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: clamp(15px, calc(var(--w) * 0.115), 20px); line-height: 1.3; } .fader[data-lying] .whose { font-size: clamp(15px, calc(var(--h) * 0.13), 20px); }
 .whose > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .whose > svg { flex: none; } .fader button.whose { min-height: 44px; padding: 0 4px; } .fader button.whose:active { background: var(--press); border-radius: 12px; } .fader[data-lying] button.whose { margin-left: -4px; } .whose > .others { color: inherit; }
 .whose[data-two] { text-align: center; line-height: 1.25; } .whose[data-two] > span { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 .steps { position: relative; z-index: 1; flex: 0 0 24%; min-height: 44px; margin-top: auto; display: flex; } .fader[data-lying] > .steps { flex-basis: 30%; margin: 0 0 0 auto; }
@@ -107,32 +107,32 @@ img.logo { border-radius: 22%; object-fit: contain; } span.logo { flex: none; di
 .sounder { display: flex; align-items: center; gap: 12px; padding: 4px 14px; text-align: left; }
 .sounder > svg { flex: none; } .sounder > span { flex: 1; min-width: 0; display: grid; }
 :is(.sounder, .sounding) :is(strong, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sounder strong { font-size: 15px; line-height: 1.4; } .sounder small { font-size: 12.5px; line-height: 1.35; color: var(--ink-2); }
+.sounder strong { font-size: 16px; line-height: 1.4; } .sounder small { font-size: 13.5px; line-height: 1.35; color: var(--ink-2); }
 /* The one in use stays down. */
 .sounder[aria-pressed="true"] { --cap: var(--ink); --cap-lit: var(--ink); --cap-side: transparent; color: var(--ground); transform: translateY(4px); box-shadow: none; } .sounder[aria-pressed="true"] small { color: inherit; }
 .sounding[aria-pressed="true"] { --cap: var(--ink); --cap-lit: var(--ink); --cap-side: transparent; color: var(--ground); transform: translateY(4px); box-shadow: none; } .sounding[aria-pressed="true"] small { color: inherit; } .sounding:disabled { color: var(--ink-2); }
 .sounding { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--h) * 0.05); text-align: center; }
 .sounding > svg:first-child { flex: none; width: auto; height: clamp(22px, calc(var(--h) * 0.38), 60px); } .sounding > span { min-width: 0; max-width: 100%; display: grid; }
-.sounding strong { font-size: clamp(13px, min(calc(var(--w) * 0.12), calc(var(--h) * 0.17)), 22px); line-height: 1.4; } .sounding small { font-size: 13px; line-height: 1.4; color: var(--ink-2); }
+.sounding strong { font-size: clamp(14px, min(calc(var(--w) * 0.12), calc(var(--h) * 0.17)), 22px); line-height: 1.4; } .sounding small { font-size: 14px; line-height: 1.4; color: var(--ink-2); }
 .sounding[data-two] strong { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.3; overflow-wrap: anywhere; } .sounding[data-two] > svg:first-child { height: clamp(22px, calc(var(--h) * 0.3), 60px); }
-.sounding[data-beside] { flex-direction: row; gap: 14px; padding: 4px 16px; text-align: left; } .sounding[data-beside] > span { flex: 1; } .sounding[data-beside] strong { font-size: clamp(15px, min(calc(var(--h) * 0.19), calc(var(--w) * 0.075)), 24px); white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.3; }
+.sounding[data-beside] { flex-direction: row; gap: 14px; padding: 4px 16px; text-align: left; } .sounding[data-beside] > span { flex: 1; } .sounding[data-beside] strong { font-size: clamp(16px, min(calc(var(--h) * 0.19), calc(var(--w) * 0.075)), 24px); white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.3; }
 
 /* ---- The time lies on the board itself. */
 .clock { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--h) * 0.03); }
 .clock > strong { font-weight: 800; font-size: min(calc(var(--w) * 0.31), calc(var(--h) * 0.52)); line-height: 1; letter-spacing: -0.02em; }
 /* The date is a cap: below it is the calendar. */
-.date { --deep: 4px; min-height: 32px; padding: 2px clamp(12px, calc(var(--w) * 0.05), 26px); border-radius: 12px; font-size: clamp(14px, min(calc(var(--w) * 0.06), calc(var(--h) * 0.13)), 28px); line-height: 1.45; white-space: nowrap; }
+.date { --deep: 4px; min-height: 32px; padding: 2px clamp(12px, calc(var(--w) * 0.05), 26px); border-radius: 12px; font-size: clamp(15px, min(calc(var(--w) * 0.06), calc(var(--h) * 0.13)), 28px); line-height: 1.45; white-space: nowrap; }
 .clock b { font-weight: 700; }
 .clock[data-beside] { flex-direction: row; gap: calc(var(--w) * 0.045); } .clock[data-beside] > strong { font-size: min(calc(var(--w) * 0.225), calc(var(--h) * 0.88)); }
-.clock[data-beside] > .date { display: grid; padding-block: 6px; font-size: clamp(14px, min(calc(var(--w) * 0.044), calc(var(--h) * 0.18)), 30px); text-align: left; }
+.clock[data-beside] > .date { display: grid; padding-block: 6px; font-size: clamp(15px, min(calc(var(--w) * 0.044), calc(var(--h) * 0.18)), 30px); text-align: left; }
 
 /* ---- The calendar: figures on the board, and today in ink */
 .month { padding: 8px 10px 10px; border-radius: var(--corner); background: var(--raised); display: grid; } .month .days { --cell: min(calc((var(--w) - 20px) / 7), calc((var(--h) - 66px) / 7)); }
 .days { min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 4px; }
 .days > header { display: flex; align-items: center; justify-content: space-between; } .days > header .ui-button { flex: none; width: 44px; height: 40px; min-height: 0; padding: 0; background: none; }
-.days > header > button:nth-child(2) { min-width: 0; height: 40px; padding: 0 8px; border: 0; border-radius: 10px; color: inherit; background: none; font-size: clamp(15px, calc(var(--cell) * 0.42), 24px); line-height: 1.4; } .days > header strong { font-weight: 700; }
-.days table { width: 100%; height: 100%; border-collapse: collapse; table-layout: fixed; text-align: center; font-size: clamp(13px, calc(var(--cell) * 0.44), 30px); line-height: 1; }
-.days :is(th, td) { padding: 0; vertical-align: middle; } .days th { font-size: clamp(12.5px, 0.72em, 17px); font-weight: 600; color: var(--ink-2); } .days abbr { text-decoration: none; }
+.days > header > button:nth-child(2) { min-width: 0; height: 40px; padding: 0 8px; border: 0; border-radius: 10px; color: inherit; background: none; font-size: clamp(16px, calc(var(--cell) * 0.42), 24px); line-height: 1.4; } .days > header strong { font-weight: 700; }
+.days table { width: 100%; height: 100%; border-collapse: collapse; table-layout: fixed; text-align: center; font-size: clamp(14px, calc(var(--cell) * 0.44), 30px); line-height: 1; }
+.days :is(th, td) { padding: 0; vertical-align: middle; } .days th { font-size: clamp(13.5px, 0.72em, 17px); font-weight: 600; color: var(--ink-2); } .days abbr { text-decoration: none; }
 .days td { font-family: var(--font-display); font-weight: 700; } .days td > span { display: inline-grid; place-items: center; min-width: 1.9em; height: 1.9em; } .days [aria-current] { border-radius: 0.6em; color: var(--ground); background: var(--ink); }
 dialog .days { --cell: 46px; } dialog .days :is(th, td) { height: 42px; }
 
@@ -145,7 +145,7 @@ dialog .days { --cell: 46px; } dialog .days :is(th, td) { height: 42px; }
 .media .cover { grid-area: 1 / 1 / -1 / 2; width: var(--cover); height: 100%; object-fit: cover; display: grid; place-items: center; }
 .media[data-bare] .cover { color: var(--ink-3); } .cover > svg { width: 34%; width: min(34%, calc(var(--h) * 0.3)); height: auto; }
 .song { display: grid; align-content: center; } .song > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.song strong { font-size: clamp(15px, min(calc(var(--h) * 0.17), calc(var(--w) * 0.055)), 30px); line-height: 1.4; } .song span { font-size: clamp(13px, min(calc(var(--h) * 0.14), calc(var(--w) * 0.042)), 20px); line-height: 1.4; }
+.song strong { font-size: clamp(16px, min(calc(var(--h) * 0.17), calc(var(--w) * 0.055)), 30px); line-height: 1.4; } .song span { font-size: clamp(14px, min(calc(var(--h) * 0.14), calc(var(--w) * 0.042)), 20px); line-height: 1.4; }
 .controls { display: flex; align-items: center; justify-content: space-around; }
 .controls button { flex: none; width: 48px; height: 46px; padding: 0; border: 0; border-radius: 50%; color: inherit; background: none; display: grid; place-items: center; transition: transform 80ms; }
 .controls button:active { transform: scale(0.88); } .controls button:disabled { opacity: 0.4; } .controls svg { width: 26px; height: 26px; }
@@ -168,9 +168,11 @@ dialog .days { --cell: 46px; } dialog .days :is(th, td) { height: 42px; }
 .video > button:active { opacity: 0.82; }
 .video canvas, .film canvas { display: block; width: 100%; height: 100%; object-fit: contain; } .video canvas[hidden], .film canvas[hidden] { display: none; }
 .video > button > * { grid-area: 1 / 1; } .video > button > img { width: 100%; height: 100%; object-fit: cover; }
+/* The cover of what plays, where there is no picture: dark enough for the words on it. */
+.video > button > img.cover, .film .cover { width: 100%; height: 100%; object-fit: cover; filter: brightness(0.34); } .film .cover { grid-area: 1 / 1; object-fit: contain; } .cover ~ .off { z-index: 1; color: #fff; }
 .video .sign { z-index: 1; width: clamp(40px, calc(var(--h) * 0.3), 76px); height: auto; padding: clamp(9px, calc(var(--h) * 0.07), 18px); border-radius: 50%; color: #fff; background: rgb(12 13 14 / 72%); }
-.off { max-width: 100%; padding: 6px 12px; display: grid; justify-items: center; gap: 6px; text-align: center; text-wrap: balance; font-size: clamp(13px, calc(var(--h, 400px) * 0.1), 18px); line-height: 1.4; } .off > svg { width: auto; height: clamp(22px, calc(var(--h, 400px) * 0.22), 48px); }
-.aside { align-self: end; margin: 0 8px 10px; padding: 5px 12px; border-radius: 10px; color: #fff; background: rgb(12 13 14 / 78%); font-size: 14px; line-height: 1.45; display: grid; text-align: center; } .aside strong { font-weight: 600; }
+.off { max-width: 100%; padding: 6px 12px; display: grid; justify-items: center; gap: 6px; text-align: center; text-wrap: balance; font-size: clamp(14px, calc(var(--h, 400px) * 0.1), 18px); line-height: 1.4; } .off > svg { width: auto; height: clamp(22px, calc(var(--h, 400px) * 0.22), 48px); }
+.aside { align-self: end; margin: 0 8px 10px; padding: 5px 12px; border-radius: 10px; color: #fff; background: rgb(12 13 14 / 78%); font-size: 15px; line-height: 1.45; display: grid; text-align: center; } .aside strong { font-weight: 600; }
 
 dialog.theatre { width: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border-radius: 0; color: #fff; background: #000; overflow: hidden; } dialog.theatre[open] { width: 100%; height: 100%; gap: 0; }
 .film { --on: #fff; --under: #17191c; position: relative; width: 100%; height: 100%; overflow: hidden; } .film .screen { position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; }
@@ -180,7 +182,7 @@ dialog.theatre { width: 100%; max-width: none; max-height: none; margin: 0; padd
 .film > header strong { min-width: 0; font-size: 19px; line-height: 1.45; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .film > header .ui-button { flex: none; width: 52px; height: 52px; border: 0; color: #fff; background: rgb(255 255 255 / 14%); }
 .film .controls { gap: 10px; } .film .controls button { width: 58px; height: 58px; } .film .controls .play { width: 66px; height: 66px; } .film .controls svg { width: 30px; height: 30px; }
 .looks { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; } .looks button { min-height: 50px; padding: 0 16px; border: 0; border-radius: 14px; color: #fff; background: rgb(255 255 255 / 14%); display: flex; align-items: center; gap: 8px; font-weight: 600; } .looks button:is([aria-pressed="true"], [aria-expanded="true"]) { color: #17191c; background: #fff; }
-.film > .off, .film > .aside { position: absolute; z-index: 1; top: 50%; left: 50%; width: max-content; max-width: min(480px, calc(100% - 40px)); margin: 0; transform: translate(-50%, -50%); font-size: 18px; } .film > .off small { font-size: 15px; } .film > .off .ui-button { margin-top: 8px; pointer-events: auto; }
+.film > .off, .film > .aside { position: absolute; z-index: 1; top: 50%; left: 50%; width: max-content; max-width: min(480px, calc(100% - 40px)); margin: 0; transform: translate(-50%, -50%); font-size: 18px; } .film > .off small { font-size: 16px; } .film > .off .ui-button { margin-top: 8px; border: 0; color: #fff; background: rgb(255 255 255 / 20%); pointer-events: auto; }
 .film > .aside { padding: 12px 18px; border-radius: 16px; font-size: 16px; } .film > .aside span { font-size: 14.5px; }
 .choose { position: absolute; z-index: 2; right: 22px; bottom: 92px; width: min(400px, calc(100% - 28px)); max-height: calc(100% - 180px); margin: 0; padding: 6px; overflow-y: auto; list-style: none; border-radius: 18px; color: var(--ink); background: var(--surface); }
 .choose button { width: 100%; min-height: 50px; padding: 6px 12px; border: 0; border-radius: 12px; background: none; display: flex; align-items: center; gap: 12px; text-align: left; } .choose button:active { background: var(--press); } .choose button[aria-pressed="true"] { font-weight: 700; background: var(--wash); }
@@ -193,7 +195,7 @@ dialog.theatre { width: 100%; max-width: none; max-height: none; margin: 0; padd
 .timer > .cap > :not(.fill) { position: relative; } .timer .fill { transition-duration: 500ms; }
 .digits { font-weight: 800; font-size: clamp(22px, min(calc(var(--w) * 0.275), calc(var(--h) * 0.4)), 110px); line-height: 1.15; white-space: nowrap; } [data-long] > .digits { font-size: clamp(18px, min(calc(var(--w) * 0.21), calc(var(--h) * 0.4)), 110px); }
 .digits i { display: inline-block; font-style: normal; text-align: center; } .digits [data-digit] { width: 0.69em; }
-.timer > .cap > span { font-size: clamp(13px, min(calc(var(--w) * 0.11), calc(var(--h) * 0.13)), 20px); line-height: 1.4; }
+.timer > .cap > span { font-size: clamp(14px, min(calc(var(--w) * 0.11), calc(var(--h) * 0.13)), 20px); line-height: 1.4; }
 .timer .cap > span > svg { vertical-align: -0.2em; } .cap[data-off] > * { color: var(--ink-2); } .cap[data-runs] { --cap: var(--ink); --cap-lit: var(--ink); color: var(--ground); transform: translateY(4px); box-shadow: none; }
 .timer[data-step="over"] .fill { animation: over 900ms steps(1) infinite; } @keyframes over { 50% { opacity: 0; } }
 .reset { position: absolute; z-index: 2; top: 0; right: 0; width: 44px; height: 44px; padding: 0; border: 0; color: var(--ink); background: none; display: grid; place-items: center; }
@@ -204,15 +206,15 @@ dialog.theatre { width: 100%; max-width: none; max-height: none; margin: 0; padd
 /* ---- What another program knows, or is one */
 .away { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--h) * 0.05); text-align: center; }
 .away[data-beside] { flex-direction: row; gap: 16px; text-align: left; }
-.away > span:last-child { min-width: 0; display: grid; } .away strong { font-size: clamp(13px, min(calc(var(--w) * 0.066), calc(var(--h) * 0.17)), 22px); line-height: 1.4; } .away:not([data-beside]) strong { font-size: clamp(13px, min(calc(var(--w) * 0.11), calc(var(--h) * 0.13)), 20px); text-wrap: balance; }
-.away small { font-size: 13px; line-height: 1.4; color: var(--ink-2); }
+.away > span:last-child { min-width: 0; display: grid; } .away strong { font-size: clamp(14px, min(calc(var(--w) * 0.066), calc(var(--h) * 0.17)), 22px); line-height: 1.4; } .away:not([data-beside]) strong { font-size: clamp(14px, min(calc(var(--w) * 0.11), calc(var(--h) * 0.13)), 20px); text-wrap: balance; }
+.away small { font-size: 14px; line-height: 1.4; color: var(--ink-2); }
 /* It comes to life from the ground up, for as long as a program takes to open. */
 :is(.away, .stand)[data-waking] .ui-moai > img + img { animation: wake 9s cubic-bezier(0.1, 0.7, 0.3, 1); } @keyframes wake { from { clip-path: inset(100% 0 0); } }
 .shelf { display: grid; } .shelf > li { min-width: 0; display: grid; }
 .stand { min-width: 0; padding: 0; border: 0; color: inherit; background: none; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
 .stand > .ui-moai { z-index: 1; margin-bottom: -5px; transition: transform 120ms; } .stand:active > .ui-moai { transform: translateY(-6px); }
 .stand > .ui-moai::before { content: ""; position: absolute; right: -4%; bottom: -3px; left: -4%; height: 8px; border-radius: 50%; background: radial-gradient(closest-side, rgb(0 0 0 / 50%), transparent); }
-.ledge { width: calc(100% + 1px); margin-right: -1px; height: 32px; padding: 9px 2px 0; font: 700 12.5px/20px var(--font-display); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: linear-gradient(var(--ledge) 0 8px, var(--ledge-front) 8px); }
+.ledge { width: calc(100% + 1px); margin-right: -1px; height: 32px; padding: 9px 2px 0; font: 700 13.5px/20px var(--font-display); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: linear-gradient(var(--ledge) 0 8px, var(--ledge-front) 8px); }
 .shelf > li:first-child .ledge { border-radius: 4px 0 0 8px; } .shelf > li:last-child .ledge { border-radius: 0 4px 8px 0; }
 
 /* ---- Notifications */
@@ -224,16 +226,16 @@ dialog.theatre { width: 100%; max-width: none; max-height: none; margin: 0; padd
 .notice-row { position: relative; display: flex; align-items: center; } .notice-row + .notice-row::before { content: ""; position: absolute; top: 0; right: 14px; left: 62px; height: 1px; background: var(--line); }
 .notice-row > button:first-child { flex: 1; min-width: 0; min-height: 62px; padding: 9px 0 9px 16px; border: 0; color: inherit; background: none; display: flex; align-items: flex-start; gap: 12px; text-align: left; } .notice-row > button:first-child:active { background: var(--wash); }
 .notice-row > button > .logo { flex: none; margin-top: 3px; } .notice-row > button > span:last-child { min-width: 0; display: grid; font-size: 14.5px; line-height: 1.45; }
-.notice-row strong { font-size: 15px; } .notice-row strong, .notice-row strong + span { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow-wrap: anywhere; } .notice-row strong + span { -webkit-line-clamp: 2; }
-.notice-row small { font-size: 12.5px; color: var(--ink-2); } .notice-row > .ui-button { flex: none; width: 46px; height: 46px; margin: 0 4px; background: none; color: var(--ink-2); }
+.notice-row strong { font-size: 16px; } .notice-row strong, .notice-row strong + span { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow-wrap: anywhere; } .notice-row strong + span { -webkit-line-clamp: 2; }
+.notice-row small { font-size: 13.5px; color: var(--ink-2); } .notice-row > .ui-button { flex: none; width: 46px; height: 46px; margin: 0 4px; background: none; color: var(--ink-2); }
 /* A window in front is marked as a page that is open, one that is put away is pale. */
 .window-row > button:first-child { min-height: 52px; padding-right: 14px; align-items: center; } .window-row > button > .logo { margin-top: 0; } .window-row + .window-row::before { left: 56px; }
 .window-row[data-front]::after { content: ""; position: absolute; top: 12px; bottom: 12px; left: 0; width: 4px; border-radius: 0 4px 4px 0; background: var(--ink); } .window-row[data-small] strong { font-weight: 500; color: var(--ink-2); } .window-row[data-small] .logo { opacity: 0.55; }
-.count { display: flex; flex-direction: column; justify-content: space-between; padding: clamp(8px, calc(var(--h) * 0.1), 20px) clamp(11px, calc(var(--w) * 0.1), 24px); text-align: left; } .count .named { font-weight: 600; font-size: clamp(13px, min(calc(var(--h) * 0.135), calc(var(--w) * 0.125)), 21px); line-height: 1.4; }
+.count { display: flex; flex-direction: column; justify-content: space-between; padding: clamp(8px, calc(var(--h) * 0.1), 20px) clamp(11px, calc(var(--w) * 0.1), 24px); text-align: left; } .count .named { font-weight: 600; font-size: clamp(14px, min(calc(var(--h) * 0.135), calc(var(--w) * 0.125)), 21px); line-height: 1.4; }
 .count strong { font-weight: 800; font-size: clamp(26px, min(calc(var(--w) * 0.33), calc(var(--h) * 0.42)), 104px); line-height: 1.12; } .count[data-none] strong { color: var(--ink-2); }
 
 .blank, .nothing { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; text-wrap: balance; color: var(--ink-2); }
-.blank { padding: 6px 12px; border-radius: var(--corner); background: var(--raised); font-size: clamp(13px, calc(var(--h) * 0.11), 17px); line-height: 1.4; } .blank > svg { width: auto; height: clamp(20px, calc(var(--h) * 0.24), 44px); }
+.blank { padding: 6px 12px; border-radius: var(--corner); background: var(--raised); font-size: clamp(14px, calc(var(--h) * 0.11), 17px); line-height: 1.4; } .blank > svg { width: auto; height: clamp(20px, calc(var(--h) * 0.24), 44px); }
 .nothing { padding: 14px 20px; }
 
 @media (prefers-reduced-motion: reduce) { .fill, .mic, .cap, .stand > .ui-moai { transition: none; } .timer[data-step="over"] .fill, [data-waking] .ui-moai > img + img { animation: none !important; } }

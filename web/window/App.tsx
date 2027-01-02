@@ -4,8 +4,8 @@ import { Box as Rows, Button, Choice, Dialog, Frame, IconButton, Note, Problem a
 import { RotateCw, Settings2, Smartphone, Trash2 } from "@noah/ui/signs";
 import { deck } from "@noah/ui/statues/deck";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { gapFor, isWide, joined, landing, ROWS, settle, sizeAt, SIZES, type Box, type Lying, type Spot } from "../tile";
-import { api, onSelfUpdate, type Options, type Overview, type Problem, type Tile } from "./api";
+import { across, gapFor, isWide, joined, landing, ROWS, settle, sizeAt, SIZES, type Box, type Lying, type Spot } from "../tile";
+import { api, onSelfUpdate, type Options, type Overview, type Page, type Problem, type Tile } from "./api";
 import { DevicesPage } from "./DevicesPage";
 import { useDrag, type Board, type Held, type Target } from "./drag";
 import { Editor } from "./Editor";
@@ -68,7 +68,8 @@ export function App() {
   const [editing, setEditing] = useState<{ tile: Tile; box: Box | null } | null>(null);
   /** Where the user was going when something was not kept yet. */
   const [going, setGoing] = useState<(() => void) | null>(null);
-  const [removing, setRemoving] = useState(false);
+  /** The page that is about to go. */
+  const [removing, setRemoving] = useState<Page | null>(null);
   const [added, setAdded] = useState<string | null>(null);
   /** The empty cell that was pressed. */
   const [spot, setSpot] = useState<Spot | null>(null);
@@ -189,7 +190,7 @@ export function App() {
     const index = page.tiles.findIndex((one) => one.id === tile.id);
     const from = lie?.at[index];
     if (!lie || !from || (from.x === target.box.x && from.y === target.box.y)) return;
-    return run(pin(page, lie, settle(lie.at, index, target.box, lie.grid.columns)));
+    return run(pin(page, lie, settle(lie.at, index, target.box, across(lie.grid, target.box))));
   };
   /** Moved or pulled at the edges while it was being changed. */
   const whole = (tile: Tile): Tile => {
@@ -203,7 +204,7 @@ export function App() {
     shut();
     then?.();
   };
-  const removePage = async () => { setRemoving(false); if (await run(api.removePage(page.id))) shut(); };
+  const removePage = async ({ id }: Page) => { setRemoving(null); if (await run(api.removePage(id)) && id === page.id) shut(); };
   const addPage = () => leave(() => { const id = crypto.randomUUID(); void run(api.addPage(id)).then((ok) => { if (ok) setShown(id); }); });
 
   const count = here(overview);
@@ -248,7 +249,10 @@ export function App() {
               <h1 className="ui-hidden">{t("panel")}</h1>
               <header className="bench-top">
                 <Pages pages={overview.pages} page={page} screen={view.screen} drag={drag} t={t} onShow={(id) => leave(() => setShown(id))} onAdd={addPage} onMove={(id, to) => run(api.movePage(id, to))}
-                  onRemove={() => leave(() => { if (page.tiles.length > 0) setRemoving(true); else void removePage(); })} />
+                  onRemove={(one) => {
+                    const go = () => { if (one.tiles.length > 0) setRemoving(one); else void removePage(one); };
+                    if (one === page) leave(go); else go();
+                  }} />
                 <div className="seen-on">
                   <Select bare label={t("screen")} title={t("screen")} value={view.screen.id} options={view.screens.map(({ id, name }) => [id, name] as const)} onPick={view.pick} />
                   <IconButton name={t(isWide(view.screen) ? "turnTall" : "turnWide")} icon={RotateCw} onClick={view.turn} />
@@ -262,8 +266,8 @@ export function App() {
       </Frame>
       {drag.held?.grab && !drag.dropped && <Bin over={drag.target?.at === "bin"} text={t("binHere")} />}
       {removing && (
-        <Dialog danger title={t("removePageTitle", { number: overview.pages.indexOf(page) + 1 })} text={t("removePageSure", { count: page.tiles.length })} close={{ name: t("close"), run: () => setRemoving(false) }}
-          actions={<Button kind="danger" icon={Trash2} onClick={() => void removePage()}>{t("removePage")}</Button>} />
+        <Dialog danger title={t("removePageTitle", { number: overview.pages.findIndex((one) => one.id === removing.id) + 1 })} text={t("removePageSure", { count: removing.tiles.length })} close={{ name: t("close"), run: () => setRemoving(null) }}
+          actions={<Button kind="danger" icon={Trash2} onClick={() => void removePage(removing)}>{t("removePage")}</Button>} />
       )}
       <Toasts toasts={toasts} closeName={t("close")} onDrop={drop} />
     </>

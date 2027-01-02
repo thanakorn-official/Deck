@@ -43,7 +43,7 @@ function Map({ page, screen }: { page: Page; screen: Room }) {
 
 export function Pages({ pages, page, screen, drag, t, onShow, onAdd, onMove, onRemove }: {
   pages: readonly Page[]; page: Page; screen: Room; drag: Drag; t: T;
-  onShow: (page: string) => void; onAdd: () => void; onMove: (page: string, to: number) => Promise<unknown>; onRemove: () => void;
+  onShow: (page: string) => void; onAdd: () => void; onMove: (page: string, to: number) => Promise<unknown>; onRemove: (page: Page) => void;
 }) {
   /** The order while a page is dragged. */
   const [order, setOrder] = useState<{ id: string; to: number } | null>(null);
@@ -94,7 +94,7 @@ export function Pages({ pages, page, screen, drag, t, onShow, onAdd, onMove, onR
             <button type="button" aria-current={open ? "page" : undefined} aria-label={t("page", { number })} title={pages.length > 1 ? t("pageKeys") : undefined} onClick={() => { if (!eat.current && !open) onShow(one.id); }} {...hold(one.id)}>
               <Map page={one} screen={screen} /><span>{pages.length > FEW ? number : t("page", { number })}</span>
             </button>
-            {open && pages.length > 1 && <IconButton small kind="quiet" tone="danger" name={t("removePage")} icon={Trash2} onClick={onRemove} />}
+            {pages.length > 1 && <button type="button" className="bin" aria-label={`${t("removePage")}: ${t("page", { number })}`} title={t("removePage")} onClick={() => onRemove(one)}><Trash2 aria-hidden="true" /></button>}
           </span>
         );
       })}

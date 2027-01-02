@@ -34,6 +34,10 @@ const TOLD: Duration = Duration::from_secs(3);
 const LOOK: Duration = Duration::from_millis(200);
 /// Something plays and the picture has stood still for so long.
 const STILL: Duration = Duration::from_secs(3);
+/// A window that was brought back and is minimized again so soon is to stay there.
+const INSISTS: Duration = Duration::from_secs(15);
+/// Darker than this is black.
+const BLACK: u8 = 20;
 const QUALITY: u8 = 78;
 /// As many windows are watched at once at most.
 const MOST: usize = 4;
@@ -58,8 +62,10 @@ pub enum Standing {
     Small,
     /// Another window lies over it, and the browser stopped drawing.
     Covered,
-    /// It plays, but nothing moves: some videos do not let themselves be shown elsewhere.
+    /// It plays, but nothing moves.
     Still,
+    /// It plays, and all of the picture is black: some videos do not let themselves be shown elsewhere.
+    Dark,
 }
 
 /// The newest picture. The numbers of a stream go up one by one, and begin above those of every stream before it.
@@ -281,6 +287,37 @@ fn jpeg(pixels: &[u8], size: Size) -> Option<Vec<u8>> {
     Some(jpeg)
 }
 
+fn is_black(pixels: &[u8]) -> bool {
+    (pixels.as_chunks::<4>().0.iter()).all(|pixel| pixel[..3].iter().all(|colour| *colour <= BLACK))
+}
+
+/// Windows draws nothing of a minimized window, so the one that is watched is put below the others instead. If the user
+/// minimizes it again at once, it is left alone.
+#[derive(Default)]
+struct Raiser {
+    brought: Option<Instant>,
+    alone: Option<String>,
+}
+
+impl Raiser {
+    /// Whether the window is to be brought back now.
+    fn may(&mut self, window: &str, now: Instant) -> bool {
+        if self.alone.as_deref() == Some(window) {
+            return false;
+        }
+        if (self.brought).is_some_and(|at| now.duration_since(at) < INSISTS) {
+            self.alone = Some(window.into());
+            return false;
+        }
+        self.brought = Some(now);
+        true
+    }
+
+    fn is_open(&mut self, window: &str) {
+        self.alone.take_if(|alone| alone == window);
+    }
+}
+
 fn run(deck: &Deck, which: &Wish, stream: &Stream) {
     // SAFETY: a plain call. Without it there is no Windows Runtime on a thread that nobody made ready for it.
     let _ = unsafe { CoIncrementMTAUsage() };
@@ -300,6 +337,9 @@ fn run(deck: &Deck, which: &Wish, stream: &Stream) {
     // What was drawn last, and when it last was something else.
     let mut drawn: (Option<(Area, Size)>, Vec<u8>) = Default::default();
     let mut moved = Instant::now();
+    // When the picture last had any light in it.
+    let mut lit = Instant::now();
+    let mut raiser = Raiser::default();
     // By the clock, which runs faster than pictures come, also when Deck is started again.
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     let mut number = now.unwrap_or_default().as_millis() as u64;
@@ -318,17 +358,24 @@ fn run(deck: &Deck, which: &Wish, stream: &Stream) {
             let window = &windows[at];
             if window.small {
                 scene = None;
+                if raiser.may(&window.id, Instant::now()) && find::bring_behind(window) {
+                    // It is there after a moment.
+                    std::thread::sleep(SEARCH);
+                    searched = None;
+                    continue;
+                }
                 stream.tell(Standing::Small, Some(&window.id));
                 std::thread::sleep(SEARCH);
                 continue;
             }
+            raiser.is_open(&window.id);
             let title = source.as_ref().map_or("", |source| &source.title);
             if (scene.as_ref())
                 .is_none_or(|scene| scene.window != window.id || scene.title != title)
             {
                 scene = Scene::new(&painter, window, title, known.take());
                 moved = Instant::now();
-                told = moved;
+                (told, lit) = (moved, moved);
             }
             let plays = which.window.is_none() && source.is_some_and(|source| source.playing);
             let still = moved.elapsed();
@@ -340,10 +387,11 @@ fn run(deck: &Deck, which: &Wish, stream: &Stream) {
                 curtain.again();
                 told = Instant::now();
             }
-            let standing = match plays && still > STILL {
-                true if covered => Standing::Covered,
-                true => Standing::Still,
-                false => Standing::Fine,
+            let standing = match plays {
+                true if still > STILL && covered => Standing::Covered,
+                true if lit.elapsed() > STILL => Standing::Dark,
+                true if still > STILL => Standing::Still,
+                _ => Standing::Fine,
             };
             stream.tell(standing, None);
         }
@@ -390,6 +438,9 @@ fn run(deck: &Deck, which: &Wish, stream: &Stream) {
             continue;
         }
         moved = Instant::now();
+        if !is_black(&pixels) {
+            lit = moved;
+        }
         if let Some(jpeg) = jpeg(&pixels, size) {
             number += 1;
             stream.shot.send_replace(Shot {
@@ -413,6 +464,30 @@ mod tests {
         assert_eq!(fit(&of(1920, 1080), (1280, 800)), (1280, 720));
         assert_eq!(fit(&of(640, 360), (1280, 800)), (640, 360));
         assert_eq!(fit(&of(1000, 2000), (1280, 800)), (400, 800));
+    }
+
+    #[test]
+    fn a_window_is_brought_back_unless_the_user_insists() {
+        let mut raiser = Raiser::default();
+        let start = Instant::now();
+        let after = |seconds| start + Duration::from_secs(seconds);
+        assert!(raiser.may("a", start));
+        raiser.is_open("a");
+        // Minimized again at once: it stays there, until the user opens it.
+        assert!(!raiser.may("a", after(3)));
+        assert!(!raiser.may("a", after(60)));
+        raiser.is_open("b");
+        assert!(!raiser.may("a", after(61)));
+        raiser.is_open("a");
+        assert!(raiser.may("a", after(62)));
+    }
+
+    #[test]
+    fn a_picture_without_any_light_is_black() {
+        let mut pixels = [16, 16, 16, 255].repeat(50);
+        assert!(is_black(&pixels));
+        pixels[81] = 90;
+        assert!(!is_black(&pixels));
     }
 
     #[test]

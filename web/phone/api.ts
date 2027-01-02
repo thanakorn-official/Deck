@@ -75,7 +75,7 @@ async function ask(path: string, body?: object, from = base): Promise<Response> 
 }
 
 /** A picture of the video, unless there was no new one. */
-export interface Shot { picture: Blob | null; number: number; standing: "fine" | "covered" | "still" }
+export interface Shot { picture: Blob | null; number: number; standing: "fine" | "covered" | "still" | "dark" }
 /** The next after the one with that number, or one so many `ahead` of it, no larger than this screen needs it. */
 async function video({ after, ahead, w, h, window, whole }: { after: number; ahead: number; w: number; h: number; window: string | null; whole: boolean }, signal: AbortSignal): Promise<Shot> {
   const answer = await fetch(`${base}/api/video?after=${after}&ahead=${ahead}&w=${w}&h=${h}&whole=${whole}${window ? `&window=${window}` : ""}`, { signal });
